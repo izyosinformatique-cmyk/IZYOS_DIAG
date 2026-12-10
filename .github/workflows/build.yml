@@ -14,16 +14,67 @@ jobs:
         include:
           - os: windows-latest
             name: windows
+          - os: ubuntu-22.04
+            name: linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dépendances Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfuse2
+      - name: Test des mesures (sources)
+        run: python tests/api_smoke_test.py
+      - name: Test du collecteur Windows (vrai Windows)
+        if: runner.os == 'Windows'
+        run: python tests\windows_collector_test.py
+      - name: Compilation Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          pip install -r requirements.txt
+          pyinstaller build\izyos_diagnostic.spec --noconfirm --clean --distpath dist\windows --workpath build\_work
+          python tests\api_smoke_test.py "dist\windows\IZYOS Diagnostic.exe"
+      - name: Compilation macOS
+        if: runner.os == 'macOS'
+        run: |
+          pip install -r requirements.txt
+          pyinstaller build/izyos_diagnostic.spec --noconfirm --clean --distpath dist/macos --workpath build/_work
+          codesign --force --deep --sign - "dist/macos/IZYOS Diagnostic.app" || true
+          python tests/api_smoke_test.py "dist/macos/IZYOS Diagnostic.app/Contents/MacOS/IZYOS Diagnostic"
+          hdiutil create -volname "IZYOS Diagnostic" -srcfolder "dist/macos/IZYOS Diagnostic.app" -ov -format UDZO "dist/macos/IZYOS-Diagnostic-${{ matrix.name }}.dmg"
+          rm -rf "dist/macos/IZYOS Diagnostic" "dist/macos/IZYOS Diagnostic.app"
+      - name: Compilation Linux (AppImage)
+        if: runner.os == 'Linux'
+        run: |
+          bash build/build_linux.sh
+          python3 tests/api_smoke_test.py dist/linux/IZYOS-Diagnostic-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IZYOS-Diagnostic-${{ matrix.name }}
+          path: |
+            dist/windows/*.exe
+            dist/macos/*.dmg
+            dist/linux/*.AppImage
+          if-no-files-found: error
+
+  # Les Mac de GitHub peuvent manquer (file d'attente, quota) : Windows et Linux sont publiés sans les attendre,
+  # les versions Mac s'ajoutent à la même page dès qu'elles sont compilées.
+  build-mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - os: macos-15          # Apple Silicon (arm64)
             name: macos-arm64
           - os: macos-15-intel    # Intel (x86_64)
             name: macos-intel
-          - os: ubuntu-22.04
-            name: linux
     runs-on: ${{ matrix.os }}
     # Les Mac de GitHub peuvent manquer (file d'attente, quota) : Windows et Linux sont publiés sans les attendre,
     # les versions Mac s'ajoutent à la même page dès qu'elles sont compilées.
-    continue-on-error: ${{ startsWith(matrix.name, 'macos') }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -72,7 +123,55 @@ jobs:
   # Se déclenche quand le numéro de version (izyos_diag/changelog.py) n'a pas encore été publié.
   release:
     needs: build
-    if: always() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version à publier
+        id: v
+        run: |
+          VER=$(python3 -c "import sys; sys.path.insert(0,'.'); from izyos_diag.changelog import CURRENT_VERSION; print(CURRENT_VERSION)")
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import sys; sys.path.insert(0, '.')
+          from izyos_diag.changelog import CHANGELOG
+          v = CHANGELOG[0]
+          names = {"windows": "Windows", "mac": "Mac", "linux": "Linux"}
+          lines = [f"**{v['type']}** · {v['date']}", ""]
+          lines += [f"- {n}" if isinstance(n, str) else f"- *{names[n[0]]}* : {n[1]}" for n in v["notes"]]
+          lines += ["", "### Téléchargements",
+                    "- **Windows** : `IZYOS-Diagnostic-Windows.exe`",
+                    "- **Mac Apple Silicon (M1 à M4)** : `IZYOS-Diagnostic-macOS-AppleSilicon.dmg`",
+                    "- **Mac Intel** : `IZYOS-Diagnostic-macOS-Intel.dmg`",
+                    "- **Linux** : `IZYOS-Diagnostic-Linux.AppImage`"]
+          open("notes.md", "w", encoding="utf-8").write("\n".join(lines))
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          path: artefacts
+      - name: Publier la version (ou compléter la page existante)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p publier
+          f=$(find artefacts -name "*.exe" | head -1);      [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-Windows.exe
+          f=$(find artefacts -path "*arm64*" -name "*.dmg" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-macOS-AppleSilicon.dmg
+          f=$(find artefacts -path "*intel*" -name "*.dmg" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-macOS-Intel.dmg
+          f=$(find artefacts -name "*.AppImage" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-Linux.AppImage
+          ls -la publier
+          [ -n "$(ls publier)" ] || { echo "Aucun exécutable compilé"; exit 1; }
+          if gh release view "v${{ steps.v.outputs.ver }}" >/dev/null 2>&1; then
+            gh release upload "v${{ steps.v.outputs.ver }}" publier/* --clobber
+          else
+            gh release create "v${{ steps.v.outputs.ver }}" publier/* \
+              --title "IZYOS Diagnostic ${{ steps.v.outputs.ver }}" --notes-file notes.md --target "$GITHUB_SHA" --latest
+          fi
+
+  release-mac:
+    needs: [build-mac, release]
+    if: always() && needs.release.result == 'success' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
