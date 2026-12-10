@@ -28,7 +28,7 @@ CHANGELOG = [{'version': '2.1.0',
             "Mémoire vive : test rapide sans redémarrer (écriture et relecture de 5 motifs sur jusqu'à 2 "
             'Go). Une erreur est bloquante ; sinon informatif, il ne remplace pas le test approfondi.',
             'Benchmark : nouveau score processeur mesuré par le moteur (1 cœur et tous les cœurs), '
-            "comparable d'un PC à l'autre et entre Windows, Mac et Linux ; informatif, la note ne change "
+            "comparable d'un PC à l'autre ; informatif, la note ne change "
             'pas.',
             ['windows',
              'Benchmark disque : mesure de secours par le moteur quand winsat échoue (machine virtuelle, '
