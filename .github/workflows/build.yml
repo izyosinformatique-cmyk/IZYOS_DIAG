@@ -21,8 +21,9 @@ jobs:
           - os: ubuntu-22.04
             name: linux
     runs-on: ${{ matrix.os }}
-    # Les machines Mac Intel de GitHub sont rares : leur absence ne doit pas faire échouer la compilation
-    continue-on-error: ${{ matrix.name == 'macos-intel' }}
+    # Les Mac de GitHub peuvent manquer (file d'attente, quota) : Windows et Linux sont publiés sans les attendre,
+    # les versions Mac s'ajoutent à la même page dès qu'elles sont compilées.
+    continue-on-error: ${{ startsWith(matrix.name, 'macos') }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -71,7 +72,7 @@ jobs:
   # Se déclenche quand le numéro de version (izyos_diag/changelog.py) n'a pas encore été publié.
   release:
     needs: build
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    if: always() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -96,18 +97,10 @@ jobs:
                     "- **Linux** : `IZYOS-Diagnostic-Linux.AppImage`"]
           open("notes.md", "w", encoding="utf-8").write("\n".join(lines))
           PY
-      - name: Déjà publiée ?
-        id: exists
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release view "v${{ steps.v.outputs.ver }}" >/dev/null 2>&1; then echo "yes=1" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/download-artifact@v4
-        if: steps.exists.outputs.yes != '1'
         with:
           path: artefacts
-      - name: Publier la version
-        if: steps.exists.outputs.yes != '1'
+      - name: Publier la version (ou compléter la page existante)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -117,5 +110,10 @@ jobs:
           f=$(find artefacts -path "*intel*" -name "*.dmg" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-macOS-Intel.dmg
           f=$(find artefacts -name "*.AppImage" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-Linux.AppImage
           ls -la publier
-          gh release create "v${{ steps.v.outputs.ver }}" publier/* \
-            --title "IZYOS Diagnostic ${{ steps.v.outputs.ver }}" --notes-file notes.md --target "$GITHUB_SHA" --latest
+          [ -n "$(ls publier)" ] || { echo "Aucun exécutable compilé"; exit 1; }
+          if gh release view "v${{ steps.v.outputs.ver }}" >/dev/null 2>&1; then
+            gh release upload "v${{ steps.v.outputs.ver }}" publier/* --clobber
+          else
+            gh release create "v${{ steps.v.outputs.ver }}" publier/* \
+              --title "IZYOS Diagnostic ${{ steps.v.outputs.ver }}" --notes-file notes.md --target "$GITHUB_SHA" --latest
+          fi
