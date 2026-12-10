@@ -1,0 +1,220 @@
+{
+ "windows": [
+  {
+   "version": "1.7.3",
+   "date": "09/12/2026",
+   "items": [
+    "Webcam : bouton « ⏹ Couper la webcam » pour l'éteindre dès la fin du test (elle s'éteint aussi toujours en quittant le test).",
+    "Pavé tactile : un geste non détecté par la page (ex. zoom à deux doigts) peut être validé à la main en cliquant sur sa pastille."
+   ]
+  },
+  {
+   "version": "1.7.2",
+   "date": "09/12/2026",
+   "items": [
+    "Correction : après le test webcam (ou micro), l'analyse de la caméra continuait en arrière-plan et affichait « À surveiller — image anormale » sur les tests suivants (chargeur, ventilation…). Chaque test n'écrit plus que dans sa propre page et la caméra / le micro sont bien coupés en quittant le test"
+   ]
+  },
+  {
+   "version": "1.7.1",
+   "date": "09/12/2026",
+   "items": [
+    "Tests automatiques : nouvelle carte « Configuration du PC » en tête de page — processeur (cœurs / threads, fréquence de base, fréquence maximale réellement atteinte pendant le benchmark, cache), graphique (intégrée au processeur ou puce / carte dédiée, mémoire vidéo, pilote), mémoire, stockage et écran. Fréquences et type graphique repris dans l'identification et le rapport PDF.",
+    "Contrôle esthétique : notation « Bon / Usé / Abîmé » (au lieu de « Parfait / Peu usé / Usé »). Les anciens diagnostics sont relus avec les nouveaux libellés (Parfait → Bon, Peu usé → Usé, Usé → Abîmé)."
+   ]
+  },
+  {
+   "version": "1.7.0",
+   "date": "08/12/2026",
+   "items": [
+    "Nouveau test automatique « BIOS & verrouillages » : mot de passe BIOS (HP, Lenovo, Dell), antivol Absolute / Computrace (BIOS et agent Windows), PC encore lié à une entreprise (Autopilot, Intune / MDM, Entra ID, domaine), BitLocker, Secure Boot et TPM. Pour un PC à reconditionner, un antivol actif ou un rattachement entreprise bloque la validation ; pour un PC client, c'est une simple information.",
+    "Nouveau test automatique « Windows & mises à jour » : version de Windows et date de fin de support (Windows 10 terminé depuis le 14/10/2025), mises à jour en attente, dernière mise à jour installée, âge du BIOS avec lien direct vers les pilotes du constructeur (n° de série prérempli), compatibilité Windows 11 pour les PC sous Windows 10.",
+    "Nouveau test manuel « Chargeur & charge » (portables) : passage secteur → batterie → secteur détecté automatiquement, vitesse de charge mesurée en watts, contrôle du chargeur et du connecteur.",
+    "Nouvelle liste « Préparation à la vente » sur la page Résultats (PC à reconditionner) : image déployée, comptes et données effacés, BIOS libéré, mises à jour, nettoyage, pâte thermique, chargeur, étiquette. Reprise dans le rapport PDF.",
+    "Inclut la 1.6.6 : température moyenne pendant le test de charge, plus de proposition d'enregistrement du mot de passe par Edge."
+   ]
+  },
+  {
+   "version": "1.6.6 (bêta)",
+   "date": "08/12/2026",
+   "items": [
+    "Test de ventilation : température moyenne du processeur (et de la carte graphique) pendant la charge, affichée dans le test et dans le rapport PDF.",
+    "Mot de passe : Edge ne propose plus de l'enregistrer (écran de déverrouillage et changement de mot de passe)."
+   ]
+  },
+  {
+   "version": "1.6.5",
+   "date": "08/12/2026",
+   "items": [
+    "Version stable regroupant les nouveautés 1.6.4 (Wi-Fi testé en filaire, bouton « Tester sans câble », « Validé avec réserves » dès qu'un test est « À surveiller », nom du PC sans marque en double, ventilateur à l'arrêt au repos).",
+    "PC à reconditionner : exemple « Fournisseurs, clients… » dans « Référence interne / lot ».",
+    "PC client à réparer : « N° de dossier » devient « Fiche d'intervention » (exemple FIxxxx-xxxx) ; le numéro de téléphone du client est retiré (accueil, identification, rapport).",
+    "Test de ventilation fluide : mesures toutes les secondes, graphique affiché dès le départ, lecture des capteurs 5 fois plus rapide (≈ 0,1 s au lieu de 0,6 s) et moteur prioritaire pendant la charge."
+   ]
+  },
+  {
+   "version": "1.6.4 (bêta)",
+   "date": "08/12/2026",
+   "items": [
+    "Wi-Fi testé de façon fiable quand le PC est branché en filaire : l'application lance elle-même une recherche des réseaux (la carte Wi-Fi ne cherche pas d'elle-même quand le câble est branché).",
+    "Windows 11 24H2 : la liste des réseaux Wi-Fi est bloquée si la « Localisation » est désactivée ; l'application l'autorise le temps du test puis remet le réglage d'origine.",
+    "Wi-Fi coupé par le BIOS tant que le câble réseau est branché (option « LAN/WLAN switching » des HP, Lenovo, Dell : le Wi-Fi se recoupe aussitôt qu'on l'active) : bouton « 📶 Tester sans câble » — on débranche le câble, le Wi-Fi est testé tout seul, puis on rebranche (l'enregistrement attend le retour du réseau).",
+    "Décision : un test « À surveiller » (ex. température élevée sous charge) donne « Validé avec réserves » au lieu de « Validé pour la vente ».",
+    "Nom du PC sans marque en double (« HP ZBook… » au lieu de « HP HP ZBook… »).",
+    "Ventilateur arrêté au repos affiché « à l'arrêt (normal au repos) » au lieu de « 0 tr/min »."
+   ]
+  },
+  {
+   "version": "1.6.3",
+   "date": "08/12/2026",
+   "items": [
+    "Corrections après essai sur un vrai PC (HP ZBook Fury G8) : le module capteurs télécharge la version de LibreHardwareMonitor qui fonctionne sur tous les Windows (sans runtime .NET à installer).",
+    "Module capteurs : message clair si l'application tourne sans les droits administrateur.",
+    "Zones thermiques incohérentes (0 °C) ignorées.",
+    "Lanceur : un seul avertissement « Éditeur inconnu » au premier lancement d'un dossier téléchargé.",
+    "Mode caché « Test diag » (Ctrl + Maj + D sur l'accueil, mémorisé sur ce PC seulement) : troisième type de diagnostic pour essayer l'application, enregistré à part dans « tests-diag » et absent de l'historique normal."
+   ]
+  },
+  {
+   "version": "1.6.2",
+   "date": "08/12/2026",
+   "items": [
+    "Température processeur des portables gaming (Legion…) : nouveau « module capteurs » (LibreHardwareMonitor, gratuit), qui lit la température comme OCCT ou HWiNFO avec son propre pilote.",
+    "Installation en un clic depuis le test de charge (téléchargement unique dans un dossier « outils » à côté de l'application, conservé lors des mises à jour), puis démarrage et arrêt automatiques avec l'application quand Windows ne donne pas la température.",
+    "Lenovo Legion récents : lecture supplémentaire des capteurs du BIOS par les méthodes étendues, valeurs lues notées dans la fenêtre du moteur."
+   ]
+  },
+  {
+   "version": "1.6.1",
+   "date": "08/12/2026",
+   "items": [
+    "Températures : nouvelles sources lues automatiquement, sans rien installer — Lenovo Legion / LOQ / IdeaPad Gaming (température CPU et GPU, ventilateurs via le BIOS), cartes graphiques NVIDIA (température GPU), capteurs BIOS HP et Dell.",
+    "LibreHardwareMonitor est aussi lu par son « serveur web » (versions récentes), et peut être lancé en cours de test.",
+    "Test de charge : température GPU affichée et tracée, sources des capteurs indiquées, explication claire quand Windows ne transmet pas la température du processeur.",
+    "Rapport PDF : plus rien ne s'ouvre automatiquement, même en cas d'échec (bouton « Version imprimable » à la demande).",
+    "Rapport PDF fiabilisé : profil Edge neuf à chaque rapport, deuxième tentative automatique, PDF créé en local puis copié dans le dossier des rapports (NAS, clé USB), cause d'un échec écrite dans le journal.",
+    "Sortie vidéo : un écran déjà branché au lancement de la détection est reconnu."
+   ]
+  },
+  {
+   "version": "1.6.0",
+   "date": "08/12/2026",
+   "items": [
+    "Zoom de l'application : boutons − / + en haut à droite, mode « Auto » qui adapte l'affichage aux écrans réglés en 125 % ou 150 % dans Windows (Ctrl + molette fonctionne aussi).",
+    "Notes de version : cliquez sur le numéro de version en haut à droite (ou Paramètres → Notes de version). Elles s'affichent aussi automatiquement une fois après chaque mise à jour.",
+    "Démarrage fiabilisé (PC restaurés avec AOMEI, PC clients) : le moteur ne s'arrête plus si Edge tarde à s'ouvrir ; il relance Edge puis bascule sur le navigateur par défaut si besoin.",
+    "Lanceur renforcé : fonctionne depuis une lettre réseau (Z:), malgré une stratégie Windows qui bloque les scripts PowerShell, et en mode limité si les droits administrateur sont refusés.",
+    "La fenêtre du moteur reste visible pendant le démarrage (messages en clair) et se réduit dès que l'application s'affiche. Journal de démarrage : %LOCALAPPDATA%\\IzyosDiag\\journal-demarrage.txt.",
+    "Si le dossier réseau (NAS) n'est pas encore joignable, l'application démarre quand même en enregistrant localement, avec un bandeau d'avertissement.",
+    "Le port d'écoute évite les plages réservées par Windows."
+   ]
+  },
+  {
+   "version": "1.5.0",
+   "date": "07/12/2026",
+   "items": [
+    "Test de frappe rapide dans le test Clavier : phrase à recopier, caractères validés en vert / rouge, vitesse et précision.",
+    "Un seul PDF par diagnostic : régénérer le rapport remplace l'ancien fichier.",
+    "Plus aucun fichier HTML dans le dossier des rapports, et le PDF ne s'ouvre plus automatiquement."
+   ]
+  },
+  {
+   "version": "1.4.0",
+   "date": "07/12/2026",
+   "items": [
+    "Numéro de version et date affichés en haut à droite, dans Paramètres et sur les rapports.",
+    "Plein écran au déverrouillage (bouton ⛶) et barre de défilement masquée.",
+    "Suppression du bandeau Edge « indicateur de ligne de commande non pris en charge ».",
+    "Test de charge : un seul test à la fois, arrêt garanti à la fin de la durée, bouton « Relancer depuis zéro ».",
+    "Génération du PDF et mesures de vitesse en arrière-plan : les autres boutons restent utilisables.",
+    "Bouton « Revenir au diagnostic » sur l'accueil."
+   ]
+  },
+  {
+   "version": "1.3.0",
+   "date": "04/12/2026",
+   "items": [
+    "Choix obligatoire « PC à reconditionner » / « PC client à réparer » avant chaque diagnostic ; réparations clients dans un dossier séparé.",
+    "Correction des boîtes de dialogue qu'il fallait valider deux fois.",
+    "Capacité, type et fréquence de la RAM affichés sans test mémoire."
+   ]
+  },
+  {
+   "version": "1.2.0",
+   "date": "04/12/2026",
+   "items": [
+    "Un seul fichier PDF nommé Modèle_N°série_Date_Heure.",
+    "Mot de passe de l'application et bouton Verrouiller."
+   ]
+  },
+  {
+   "version": "1.1.0",
+   "date": "04/12/2026",
+   "items": [
+    "Contrôle esthétique simplifié : Parfait / Peu usé / Usé.",
+    "Température en direct pendant le test de ventilation."
+   ]
+  },
+  {
+   "version": "1.0.0",
+   "date": "04/12/2026",
+   "items": [
+    "Première version : identification, tests automatiques et manuels, notation sur 100, rapport PDF, historique."
+   ]
+  }
+ ],
+ "mac": [
+  {
+   "version": "1.7.3",
+   "date": "09/12/2026",
+   "items": [
+    "Webcam : bouton « ⏹ Couper la webcam » pour l'éteindre dès la fin du test (elle s'éteint aussi toujours en quittant le test).",
+    "Pavé tactile : un geste non détecté par la page (ex. zoom à deux doigts) peut être validé à la main en cliquant sur sa pastille."
+   ]
+  },
+  {
+   "version": "1.7.2",
+   "date": "09/12/2026",
+   "items": [
+    "Correction : après le test webcam (ou micro), l'analyse de la caméra continuait en arrière-plan et affichait « À surveiller — image anormale » sur les tests suivants (chargeur, ventilation…). Chaque test n'écrit plus que dans sa propre page et la caméra / le micro sont bien coupés en quittant le test (Windows, Mac et Linux).",
+    "Mac Intel sans droits administrateur : le bridage thermique du processeur (vitesse autorisée par macOS) est relevé pendant les tests de température et de ventilation ; la fenêtre du moteur indique les capteurs trouvés."
+   ]
+  },
+  {
+   "version": "1.7.1-multisystem-beta (bêta)",
+   "date": "09/12/2026",
+   "items": [
+    "VERSION DE TEST « multisystem » basée sur la 1.7.1 : la même application fonctionne sous Windows, Linux et macOS (même interface, mêmes données, mêmes rapports).",
+    "macOS : lanceur LANCER-DIAGNOSTIC.command (Python installé au premier lancement si absent) ; verrouillage d'activation (Localiser / iCloud) et MDM / DEP bloquants, FileVault, SIP, mot de passe programme interne (Mac Intel), mises à jour macOS, chargeur, clavier AZERTY Mac.",
+    "Mode « Test diag » et liste « Préparation à la vente » adaptés à chaque système. Le module capteurs LibreHardwareMonitor reste propre à Windows (Linux : paquet lm-sensors)."
+   ]
+  }
+ ],
+ "linux": [
+  {
+   "version": "1.7.3",
+   "date": "09/12/2026",
+   "items": [
+    "Webcam : bouton « ⏹ Couper la webcam » pour l'éteindre dès la fin du test (elle s'éteint aussi toujours en quittant le test).",
+    "Pavé tactile : un geste non détecté par la page (ex. zoom à deux doigts) peut être validé à la main en cliquant sur sa pastille.",
+    "Linux : le pincement du pavé tactile n'est pas transmis aux pages web sous X11 (Mint, Ubuntu Xorg) — explication et validation manuelle ; la touche Windows (qui ouvre le menu du bureau) se valide par un bouton dans le test clavier."
+   ]
+  },
+  {
+   "version": "1.7.2",
+   "date": "09/12/2026",
+   "items": [
+    "Correction : après le test webcam (ou micro), l'analyse de la caméra continuait en arrière-plan et affichait « À surveiller — image anormale » sur les tests suivants (chargeur, ventilation…). Chaque test n'écrit plus que dans sa propre page et la caméra / le micro sont bien coupés en quittant le test (Windows, Mac et Linux)."
+   ]
+  },
+  {
+   "version": "1.7.1-multisystem-beta (bêta)",
+   "date": "09/12/2026",
+   "items": [
+    "VERSION DE TEST « multisystem » basée sur la 1.7.1 : la même application fonctionne sous Windows, Linux et macOS (même interface, mêmes données, mêmes rapports).",
+    "Linux : lanceur lancer-diagnostic.sh, moteur Python (identification, batterie, SMART, températures, Wi-Fi, Bluetooth, ports, écrans, benchmark disque en lecture seule) + nouveautés 1.7 : Secure Boot, TPM, chiffrement LUKS, domaine, mises à jour en attente (apt / dnf), chargeur, configuration du PC (caches, puce graphique intégrée / dédiée).",
+    "Mode « Test diag » et liste « Préparation à la vente » adaptés à chaque système. Le module capteurs LibreHardwareMonitor reste propre à Windows (Linux : paquet lm-sensors)."
+   ]
+  }
+ ]
+}

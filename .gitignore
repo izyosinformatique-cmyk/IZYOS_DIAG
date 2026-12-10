@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+build/_work/
+build/appimagetool
+dist/
+build/version_info.txt
+donnees/
+config.json
+outils/

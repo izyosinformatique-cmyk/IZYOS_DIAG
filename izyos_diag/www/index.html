@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IZYOS Diagnostic</title>
+  <link rel="icon" href="img/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="wm">IZYOS</span><span class="tag-l">Diagnostic<small>Réparez · Réutilisez · Renouvelez</small></span></div>
+    <nav id="topnav">
+      <button data-go="home" class="on">🏠 Accueil</button>
+      <button data-go="history">🗂 Historique</button>
+      <button data-go="settings">⚙ Paramètres</button>
+      <button data-go="fs" id="fs-btn" title="Plein écran (Alt+Tab et la touche Windows restent disponibles)">⛶ Plein écran</button>
+      <button data-go="lock">🔒 Verrouiller</button>
+      <button data-go="quit" class="quit">⏻ Quitter</button>
+    </nav>
+    <div class="zoom" id="zoom" title="Zoom de l'application">
+      <button data-z="-" title="Dézoomer">−</button><button data-z="auto" id="zoom-val" title="Revenir au zoom automatique">Auto</button><button data-z="+" title="Zoomer">+</button>
+    </div>
+    <button id="ver" class="ver" title="Notes de version"></button>
+  </header>
+  <main id="main"><div class="card loading big"><i class="spin"></i> Démarrage…</div></main>
+</body>
+</html>
