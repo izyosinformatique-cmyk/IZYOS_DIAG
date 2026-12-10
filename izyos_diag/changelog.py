@@ -14,29 +14,54 @@ La version la plus récente est TOUJOURS la première de la liste.
 import json
 import os
 
-CHANGELOG = [
-    {
-        "version": "2.0.0",
-        "date": "10/12/2026",
-        "type": "Majeure",
-        "notes": [
-            "Nouvelle génération de l'application, réécrite en Python et compilée automatiquement : un exécutable "
-            "portable par système, qui se lance depuis une clé USB ou le NAS sans rien installer.",
-            "Mêmes tests, même notation, mêmes rapports PDF que la 1.7.3. Les diagnostics déjà enregistrés "
-            "(dossier « donnees » et réglages) sont repris tels quels.",
-            ["windows", "Un seul fichier .exe remplace le dossier app et LANCER-DIAGNOSTIC.bat ; "
-                        "la demande des droits administrateur se fait au lancement."],
-            ["windows", "Mesures plus réactives : les relevés de températures, batterie et chargeur ne sont plus "
-                        "bloqués pendant la recherche des mises à jour ou le balayage Wi-Fi."],
-            ["mac", "Application « IZYOS Diagnostic.app » (Apple Silicon ou Intel) : plus besoin d'installer Python ; "
-                    "le mot de passe administrateur du Mac est demandé dans une fenêtre macOS (températures, MDM)."],
-            ["linux", "Application AppImage autonome : plus besoin de Python ni du terminal ; les droits "
-                      "administrateur sont demandés dans une fenêtre du bureau (SMART, n° de série, RAM)."],
+CHANGELOG = [{'version': '2.1.0',
+  'date': '10/12/2026',
+  'type': 'Évolution',
+  'notes': ['Test de chauffe en 3 phases : repos (15 s), charge 100 % sur tous les cœurs, puis '
+            'refroidissement (30 s). La vitesse de refroidissement est notée : un ventilateur encrassé ou '
+            'une pâte thermique sèche ressortent en « À surveiller ».',
+            'La charge du processeur est produite par le moteur (100 % garanti, même fenêtre réduite) et les '
+            'mesures arrivent en direct deux fois par seconde : graphique animé et lissé, phases colorées, '
+            'aucun point perdu.',
+            "Batterie sous charge : sur batterie, la consommation et l'autonomie en usage intensif sont "
+            'mesurées pendant le test de chauffe (informatif).',
+            "Mémoire vive : test rapide sans redémarrer (écriture et relecture de 5 motifs sur jusqu'à 2 "
+            'Go). Une erreur est bloquante ; sinon informatif, il ne remplace pas le test approfondi.',
+            'Benchmark : nouveau score processeur mesuré par le moteur (1 cœur et tous les cœurs), '
+            "comparable d'un PC à l'autre et entre Windows, Mac et Linux ; informatif, la note ne change "
+            'pas.',
+            ['windows',
+             'Benchmark disque : mesure de secours par le moteur quand winsat échoue (machine virtuelle, '
+             'édition de Windows sans winsat).'],
+            'Tests automatiques en parallèle (4 à la fois) : phase automatique plus courte ; mémoire et '
+            'benchmark passent ensuite seuls pour des mesures justes.',
+            ['windows',
+             'Les analyses Windows (sécurité, mises à jour, SMART, réseau…) tournent dans trois collecteurs '
+             'en parallèle.'],
+            'Test du chargeur : branchement et débranchement détectés instantanément (suivi en direct par le '
+            'moteur).']},
+ {'version': '2.0.0',
+  'date': '10/12/2026',
+  'type': 'Majeure',
+  'notes': ["Nouvelle génération de l'application, réécrite en Python et compilée automatiquement : un "
+            'exécutable portable par système, qui se lance depuis une clé USB ou le NAS sans rien installer.',
+            'Mêmes tests, même notation, mêmes rapports PDF que la 1.7.3. Les diagnostics déjà enregistrés '
+            '(dossier « donnees » et réglages) sont repris tels quels.',
+            ['windows',
+             'Un seul fichier .exe remplace le dossier app et LANCER-DIAGNOSTIC.bat ; la demande des droits '
+             'administrateur se fait au lancement.'],
+            ['windows',
+             'Mesures plus réactives : les relevés de températures, batterie et chargeur ne sont plus '
+             'bloqués pendant la recherche des mises à jour ou le balayage Wi-Fi.'],
+            ['mac',
+             "Application « IZYOS Diagnostic.app » (Apple Silicon ou Intel) : plus besoin d'installer Python "
+             '; le mot de passe administrateur du Mac est demandé dans une fenêtre macOS (températures, '
+             'MDM).'],
+            ['linux',
+             'Application AppImage autonome : plus besoin de Python ni du terminal ; les droits '
+             'administrateur sont demandés dans une fenêtre du bureau (SMART, n° de série, RAM).'],
             "Chaque application n'affiche que les réglages et les explications de son système.",
-            "Notes de version : cliquer sur le numéro de version affiche cet historique.",
-        ],
-    },
-]
+            'Notes de version : cliquer sur le numéro de version affiche cet historique.']}]
 
 CURRENT_VERSION = CHANGELOG[0]["version"]
 _d = CHANGELOG[0]["date"].split("/")

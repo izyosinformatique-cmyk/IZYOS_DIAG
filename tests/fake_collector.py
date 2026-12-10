@@ -8,11 +8,27 @@ R = {'Get-SystemInfo': '/api/system', 'Get-BatteryInfo': '/api/battery', 'Get-Po
      'Get-UpdatesInfo': '/api/updates', 'Get-StorageHealth': '/api/storage', 'Get-Thermal': '/api/thermal', 'Get-NetworkInfo': '/api/network',
      'Get-DeviceErrors': '/api/devices', 'Get-Activation': '/api/activation', 'Get-MemTest': '/api/memtest', 'Get-UsbSnapshot': '/api/usb',
      'Get-Displays': '/api/displays', 'Get-Brightness': '/api/brightness', 'Get-LhmStatus': '/api/lhm', 'Get-EthernetAdapters': '/api/ethernet'}
+import os, time
+PHYS = {'temp': 46.0, 'prev': None}
+def cpu_load():
+    v = [int(x) for x in open('/proc/stat').readline().split()[1:]]
+    idle, tot = v[3] + v[4], sum(v); p = PHYS['prev']; PHYS['prev'] = (idle, tot)
+    return 0 if not p or tot == p[1] else round(100 * (1 - (idle - p[0]) / (tot - p[1])))
+def phys_thermal():
+    load = cpu_load(); target = 45 + 0.48 * load
+    PHYS['temp'] += (target - PHYS['temp']) * 0.12
+    return {'zones': [{'name': 'THM0', 'celsius': round(PHYS['temp'], 1)}], 'sensors': [], 'fans': [{'name': 'Ventilateur', 'rpm': 2000 + load * 25}],
+            'cpuLoad': load, 'cpuPerf': 120 - (10 if PHYS['temp'] > 85 else 0), 'cpuMHz': 3100, 'source': ['simulation']}
+def phys_power():
+    return {'present': True, 'powerOnline': False, 'charging': False, 'discharging': True, 'percent': 80, 'chargeRateW': 0,
+            'dischargeRateW': round(8 + cpu_load() * 0.2, 1), 'voltageV': 11.4, 'fullChargeMWh': 50000, 'remainingMWh': 40000}
 print(json.dumps({'ready': True}), flush=True)
 for line in sys.stdin:
     req = json.loads(line); fn = req['fn']; a = req.get('args') or {}
     try:
-        if fn in R: r = json.loads(op.open(base + R[fn]).read())
+        if os.environ.get('FAKE_PHYS') and fn == 'Get-Thermal': r = phys_thermal()
+        elif os.environ.get('FAKE_PHYS') and fn == 'Get-PowerState': r = phys_power()
+        elif fn in R: r = json.loads(op.open(base + R[fn]).read())
         elif fn == 'Start-BenchJob': r = json.loads(op.open(urllib.request.Request(base + '/api/bench/start', data=b'')).read())
         elif fn == 'Get-JobStatus': r = json.loads(op.open(base + '/api/job?id=' + a.get('Id', '')).read())
         elif fn == 'Get-OsCaption': r = 'Microsoft Windows 11 Professionnel'

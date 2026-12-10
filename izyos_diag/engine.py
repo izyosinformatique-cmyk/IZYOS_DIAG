@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs, unquote
 
 from .changelog import CURRENT_VERSION, CURRENT_DATE, changelog_js
-from . import paths
+from . import paths, labo
 
 VERSION = CURRENT_VERSION
 DATE = CURRENT_DATE                                   # AAAA-MM-JJ
@@ -1312,6 +1312,61 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
 
+    # ---- flux en direct (Server-Sent Events) : les mesures arrivent dès qu'elles sont prises
+    def sse_open(self):
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+
+    def sse(self, data=None, event=None, eid=None, comment=None):
+        if comment is not None:
+            msg = f': {comment}\n\n'
+        else:
+            msg = (f'id: {eid}\n' if eid is not None else '') + (f'event: {event}\n' if event else '') + 'data: ' + json.dumps(data, ensure_ascii=False) + '\n\n'
+        self.wfile.write(msg.encode('utf-8'))
+        self.wfile.flush()
+
+    def stream_cooling(self, since):
+        c = STATE.get('cooling')
+        self.sse_open()
+        try:
+            if not c:
+                return self.sse({'state': 'none'}, event='end')
+            self.sse(c.info(), event='info')
+            while True:
+                new = c.wait_new(since, 2.0)
+                c.last_client = STATE['last_ui'] = time.time()
+                for smp in new:
+                    self.sse(smp, eid=smp['i'])
+                since += len(new)
+                if c.state != 'running' and since >= len(c.samples):
+                    return self.sse(c.info(), event='end')
+                if not new:
+                    self.sse(comment='attente')
+        except (BrokenPipeError, ConnectionError, OSError):
+            return
+
+    def stream_power(self):
+        reader = (lambda: WIN.call('Get-PowerState')) if IS_WIN else power_state
+        self.sse_open()
+        last, last_at = None, 0
+        try:
+            while STATE['running']:
+                try:
+                    p = reader()
+                except Exception as e:
+                    p = {'error': str(e)}
+                STATE['last_ui'] = time.time()
+                txt = json.dumps(p, sort_keys=True)
+                if txt != last or time.time() - last_at > 5:
+                    self.sse(p); last, last_at = txt, time.time()
+                else:
+                    self.sse(comment='ok')
+                time.sleep(0.5)
+        except (BrokenPipeError, ConnectionError, OSError):
+            return
+
     def api_windows(self, path, method, q):
         """Routes de mesure Windows : collecteur PowerShell. Les autres routes sont communes."""
         from . import windows
@@ -1319,7 +1374,7 @@ class Handler(BaseHTTPRequestHandler):
                   '/api/security': 'Get-SecurityInfo', '/api/updates': 'Get-UpdatesInfo', '/api/storage': 'Get-StorageHealth',
                   '/api/thermal': 'Get-Thermal', '/api/network': 'Get-NetworkInfo', '/api/devices': 'Get-DeviceErrors',
                   '/api/activation': 'Get-Activation', '/api/memtest': 'Get-MemTest', '/api/usb': 'Get-UsbSnapshot',
-                  '/api/displays': 'Get-Displays', '/api/ethernet': 'Get-EthernetAdapters', '/api/bench/start': 'Start-BenchJob'}
+                  '/api/displays': 'Get-Displays', '/api/ethernet': 'Get-EthernetAdapters'}
         if path in simple:
             return self.j(WIN.call(simple[path]))
         if path == '/api/brightness':
@@ -1337,7 +1392,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.j({'ok': False, 'error': str(e)})
         if path == '/api/netup':
             return self.j({'up': isdir_timeout(DATA_DIR, 3)})
-        if path == '/api/job' and not q.get('id', '').startswith('pdf'):
+        if path == '/api/bench/start':
+            return self.j(start_job('bench', win_bench_worker))
+        if path == '/api/job' and q.get('id', '') not in JOBS:
             return self.j(WIN.call('Get-JobStatus', Id=q.get('id', '')))
         if path == '/api/open':
             what, root = q.get('what'), kind_root(q)
@@ -1421,6 +1478,24 @@ class Handler(BaseHTTPRequestHandler):
             return self.j(get_brightness())
         if path == '/api/bench/start':
             return self.j(start_bench())
+        if path == '/api/cpubench':
+            return self.j(start_job('cpu', lambda job: job['res'].update(labo.cpu_bench(4, lambda st: job.__setitem__('stage', st)))))
+        if path == '/api/ramtest':
+            return self.j(start_job('ram', lambda job: labo.ram_test(job, int(q.get('mb', 2048)))))
+        if path == '/api/cooling/start':
+            return self.j(cooling_start(int(q.get('seconds', 60))))
+        if path == '/api/cooling/stop':
+            c = STATE.get('cooling')
+            if c:
+                c.stop()
+            return self.j(c.info() if c else {'state': 'none'})
+        if path == '/api/cooling/info':
+            c = STATE.get('cooling')
+            return self.j(c.info() if c else {'state': 'none'})
+        if path == '/api/cooling/stream':
+            return self.stream_cooling(int(self.headers.get('Last-Event-ID') or q.get('since') or 0) + (1 if self.headers.get('Last-Event-ID') else 0))
+        if path == '/api/power/stream':
+            return self.stream_power()
         if path == '/api/job':
             j = JOBS.get(q.get('id', ''))
             if not j:
@@ -1428,7 +1503,7 @@ class Handler(BaseHTTPRequestHandler):
             if j['type'] == 'pdf':
                 st = pdf_status(j)
             else:
-                st = {'done': j['done'], 'elapsed': round(time.time() - j['started']), 'stage': j['stage']}
+                st = {'done': j['done'], 'elapsed': round(time.time() - j['started']), 'stage': j['stage'], 'progress': j.get('progress')}
                 if j['done']:
                     st.update(j['res'])
             if st.get('done'):
@@ -1518,6 +1593,69 @@ class Handler(BaseHTTPRequestHandler):
 
 # ------------------------------------------------------------------ 1.7 : chargeur, BIOS & verrouillages, mises à jour
 
+def start_job(kind, fn):
+    """Tâche de fond du moteur, suivie par /api/job."""
+    jid = kind + uuid.uuid4().hex[:10]
+    job = {'type': kind, 'started': time.time(), 'stage': '', 'done': False, 'res': {}, 'progress': None}
+
+    def w():
+        try:
+            fn(job)
+        except Exception as e:
+            job['res']['error'] = str(e)
+            log(f'Tâche {kind} : {e}', 'yellow')
+        finally:
+            job['done'] = True
+    threading.Thread(target=w, daemon=True).start()
+    JOBS[jid] = job
+    return {'job': jid}
+
+
+def win_bench_worker(job):
+    """Windows : mémoire et disque par winsat (comme en 1.x) ; mesure de secours par le moteur si winsat échoue."""
+    res = job['res']
+    res.update({'memMBs': None, 'readMBs': None, 'writeMBs': None, 'randomReadMBs': None, 'raw': ''})
+    try:
+        jid = WIN.call('Start-BenchJob')['job']
+        t0 = time.time()
+        while time.time() - t0 < 260:
+            st = WIN.call('Get-JobStatus', Id=jid)
+            job['stage'] = st.get('stage') or job['stage']
+            if st.get('done'):
+                for k in ('memMBs', 'readMBs', 'writeMBs', 'randomReadMBs', 'raw', 'drive'):
+                    if st.get(k) is not None:
+                        res[k] = st[k]
+                break
+            time.sleep(1.5)
+    except Exception as e:
+        res['raw'] = f'winsat : {e}'
+    if res.get('memMBs') is None:
+        job['stage'] = 'mem'
+        try:
+            res['memMBs'] = labo.mem_copy_bench()
+        except Exception:
+            pass
+    if res.get('readMBs') is None:
+        log(f"winsat sans résultat ({(res.get('raw') or '')[:80]}) : mesure disque par le moteur.", 'yellow')
+        labo.win_file_bench(job, tempfile.gettempdir())
+
+
+def cooling_start(seconds):
+    old = STATE.get('cooling')
+    if old and old.state == 'running':
+        old.stop()
+    if IS_WIN:
+        rt, rp = (lambda: WIN.call('Get-Thermal')), (lambda: WIN.call('Get-PowerState'))
+    else:
+        rt, rp = (mac_thermal if IS_MAC else thermal), power_state
+    seconds = max(10, min(900, seconds))
+    c = labo.Cooling(rt, rp, log, charge_s=seconds, rest_s=int(os.environ.get('IZYOS_COOL_REST', 15)),
+                     cool_s=int(os.environ.get('IZYOS_COOL_AFTER', 30))).start()
+    STATE['cooling'] = c
+    log(f"Test de chauffe : repos {c.plan[0][1]} s, charge {seconds} s, refroidissement {c.plan[2][1]} s.")
+    return c.info()
+
+
 def os_caption():
     if IS_WIN:
         try:
@@ -1535,7 +1673,9 @@ def power_state():
     return {'present': True, 'powerOnline': b.get('powerOnline'), 'charging': b.get('charging'),
             'discharging': (b.get('powerOnline') is False) or (b.get('dischargeRateMW') or 0) > 0, 'percent': b.get('chargePercent'),
             'chargeRateW': round((b.get('chargeRateMW') or 0) / 1000, 1), 'dischargeRateW': round((b.get('dischargeRateMW') or 0) / 1000, 1),
-            'voltageV': round(b['voltageMV'] / 1000, 2) if b.get('voltageMV') else None}
+            'voltageV': round(b['voltageMV'] / 1000, 2) if b.get('voltageMV') else None,
+            'fullChargeMWh': sum(x.get('fullMWh') or 0 for x in b.get('batteries', [])) or None,
+            'remainingMWh': round(sum(x.get('fullMWh') or 0 for x in b.get('batteries', [])) * (b.get('chargePercent') or 0) / 100) or None}
 
 def _vendor():
     m = (dmi('sys_vendor') or '').upper()
@@ -1778,6 +1918,8 @@ def serve(port=8765, port_file='', owner='', open_ui=True):
     except KeyboardInterrupt:
         pass
     srv.shutdown()
+    if STATE.get('cooling'):
+        STATE['cooling'].stop()
     if WIN:
         WIN.stop()
     for j in list(JOBS.values()):

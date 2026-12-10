@@ -125,6 +125,22 @@ export function lineChart(series, { w = 640, h = 180, max = null, min = 0, unit 
   return `<svg class="chart" viewBox="0 0 ${w} ${h}">${grid}${lines}${legend}</svg>`;
 }
 
+/** Flux en direct du moteur (Server-Sent Events). Renvoie une fonction d'arrêt.
+ *  onData(objet, id) à chaque mesure ; onEnd(info) à la fin ; onFail() si le flux ne s'ouvre pas (repli). */
+export function liveStream(url, { onData, onEnd, onInfo, onFail } = {}) {
+  let es = null, closed = false, fails = 0;
+  const open = () => {
+    if (closed) return;
+    es = new EventSource(url, { withCredentials: true });
+    es.onmessage = e => { fails = 0; try { onData && onData(JSON.parse(e.data), e.lastEventId); } catch (err) { console.error(err); } };
+    es.addEventListener('info', e => { try { onInfo && onInfo(JSON.parse(e.data)); } catch { /* */ } });
+    es.addEventListener('end', e => { closed = true; es.close(); try { onEnd && onEnd(JSON.parse(e.data)); } catch { onEnd && onEnd({}); } });
+    es.onerror = () => { if (closed) return; if (++fails >= 4) { closed = true; es.close(); onFail && onFail(); } };
+  };
+  open();
+  return () => { closed = true; if (es) es.close(); };
+}
+
 /** Travail CPU dans des Web Workers (benchmark et test de charge) */
 const WORKER_SRC = `onmessage=e=>{const end=performance.now()+e.data.ms;let n=0,x=0;while(performance.now()<end){for(let i=1;i<25000;i++){x+=Math.sqrt(i*1.0001)*Math.sin(i)/i;}n++;}postMessage({n:n,x:x});}`;
 export function cpuWork(threads, ms) {

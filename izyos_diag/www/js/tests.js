@@ -130,7 +130,7 @@ export function evalDevices(d) {
   return { status: real.length ? 'warn' : 'ok', summary, defects, measures: { errors: real.length, disabled: disabled.length, total: d.total } };
 }
 
-export function evalMemory(m, sys) {
+export function evalMemory(m, sys, q = null) {
   const ram = (sys && sys.ram) || {};
   const mods = ram.modules || [];
   // Description : capacité, type, fréquence, barrettes
@@ -147,14 +147,20 @@ export function evalMemory(m, sys) {
     st = 'warn'; defects.push(D(`Seulement ${ram.visibleGB} Go utilisables sur ${ram.totalGB} Go installés (barrette mal reconnue ?)`));
   }
   if (freqs.length > 1 && new Set(freqs).size > 1) defects.push(D(`Barrettes de fréquences différentes (${[...new Set(freqs)].join(' / ')} MHz)`));
+  if (q && !q.error && q.testedMB) measures.quick = { testedMB: q.testedMB, errors: q.errors, seconds: q.seconds };
+  if (q && q.errors > 0) {
+    return { status: 'fail', summary: `${desc} · test rapide : ${q.errors} zone(s) en erreur sur ${Math.round(q.testedMB / 102.4) / 10} Go testés`, defects: [D(`Erreurs détectées par le test rapide de la mémoire vive (${q.errors} zone(s) de 4 Ko) : barrette défectueuse`, true), ...defects], measures };
+  }
   if (m && m.found && !m.ok) {
     return { status: 'fail', summary: `${desc} · erreurs détectées au test mémoire du ${m.date}`, defects: [D('Erreurs matérielles détectées sur la mémoire vive', true), ...defects], measures };
   }
   let tail;
+  const quick = q && !q.error && q.testedMB ? `test rapide OK (${Math.round(q.testedMB / 102.4) / 10} Go, ${q.seconds} s)` : '';
   if (m && m.found) tail = `test mémoire OK (${m.date})`;
   else if (m && m.unsupported) tail = m.mac ? 'test approfondi : Diagnostics Apple au démarrage' : 'test approfondi : memtest86+ au démarrage';
   else tail = 'test mémoire approfondi non réalisé';
-  if (!ram.totalGB) return { status: m && m.found ? 'ok' : 'untested', summary: `${desc} · ${tail}`, defects, measures };
+  if (quick) tail = m && m.found ? `${quick} · ${tail}` : `${quick} · ${tail.replace('test mémoire approfondi non réalisé', 'test approfondi non réalisé')}`;
+  if (!ram.totalGB) return { status: (m && m.found) || quick ? 'ok' : 'untested', summary: `${desc} · ${tail}`, defects, measures };
   return { status: st, summary: `${desc} · ${tail}`, defects, measures };
 }
 
@@ -384,7 +390,7 @@ export function evalActivation(a) {
 export function evalPerf(p, sys) {
   if (!p) return { status: 'untested', summary: 'Non réalisé', defects: [] };
   const defects = []; let st = 'ok'; const parts = [];
-  if (p.cpuSingle) parts.push(`CPU ${p.cpuSingle} pts (1 cœur) / ${p.cpuMulti} pts (${p.threads} threads)`);
+  if (p.cpuSingle) parts.push(`${p.cpuEngine ? 'Score CPU' : 'CPU'} ${p.cpuSingle} pts (1 cœur) / ${p.cpuMulti} pts (${p.threads} threads)`);
   if (p.memMBs) parts.push(`RAM ${Math.round(p.memMBs).toLocaleString('fr-FR')} Mo/s`);
   if (p.diskRead != null) parts.push(`Disque ${Math.round(p.diskRead)} Mo/s lecture${p.diskWrite != null ? ` / ${Math.round(p.diskWrite)} Mo/s écriture` : ' (écriture non mesurée)'}`);
   const sysDisk = ((sys && sys.disks) || []).filter(isInternal)[0];

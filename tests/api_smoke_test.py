@@ -9,7 +9,7 @@ import http.cookiejar, json, os, subprocess, sys, tempfile, time, urllib.request
 PORT = 8830
 exe = sys.argv[1:] or [sys.executable, '-m', 'izyos_diag']
 appdir = tempfile.mkdtemp(prefix='izyos_test_')
-env = dict(os.environ, IZYOS_APPDIR=appdir)
+env = dict(os.environ, IZYOS_APPDIR=appdir, IZYOS_COOL_REST='2', IZYOS_COOL_AFTER='4')
 proc = subprocess.Popen(exe + ['--no-window', '--port', str(PORT)], env=env)
 cj = http.cookiejar.CookieJar()
 op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
@@ -52,6 +52,51 @@ for r in ['system', 'battery', 'power', 'security', 'storage', 'thermal', 'netwo
         print(f'  /api/{r:<10} {time.time() - t:5.1f} s  {json.dumps(j, ensure_ascii=False)[:150]}')
     except Exception as e:
         fails.append(r); print(f'  /api/{r:<10} ERREUR {e}')
+
+
+def job(path):
+    jid = json.loads(get(path, b''))['job']
+    for _ in range(300):
+        st = json.loads(get('/api/job?id=' + jid))
+        if st.get('done'):
+            return st
+        time.sleep(1)
+    raise RuntimeError('tâche trop longue : ' + path)
+
+
+for name, path in (('cpubench', '/api/cpubench'), ('ramtest', '/api/ramtest?mb=256'), ('bench', '/api/bench/start')):
+    t = time.time()
+    try:
+        st = job(path)
+        print(f'  {name:<10} {time.time() - t:5.1f} s  {json.dumps(st, ensure_ascii=False)[:200]}')
+        if name == 'cpubench':
+            assert st['cpuSingle'] > 0 and st['cpuMulti'] >= st['cpuSingle'], st
+        if name == 'ramtest':
+            assert st['testedMB'] >= 256 and st['errors'] == 0, st
+    except Exception as e:
+        fails.append(name); print(f'  {name:<10} ERREUR {e}')
+# test de chauffe : 2 s de repos, 10 s de charge, 4 s de refroidissement, mesures reçues en direct
+try:
+    info = json.loads(get('/api/cooling/start?seconds=10', b''))
+    n, ended, phases = 0, None, set()
+    with op.open(base + '/api/cooling/stream?since=0', timeout=60) as r:
+        ev = None
+        for raw in r:
+            line = raw.decode('utf-8').rstrip('\n')
+            if line.startswith('event: '):
+                ev = line[7:]
+            elif line.startswith('data: '):
+                obj = json.loads(line[6:])
+                if ev == 'end':
+                    ended = obj; break
+                if ev is None:
+                    n += 1; phases.add(obj['phase'])
+            elif line == '':
+                ev = None
+    print(f'  cooling    {n} mesures, phases {sorted(phases)}, fin {ended}')
+    assert ended and ended['state'] == 'done' and n >= 20 and phases == {'repos', 'charge', 'refroidissement'} and ended['work'] > 0
+except Exception as e:
+    fails.append('cooling'); print(f'  cooling    ERREUR {e}')
 d = {'id': 'TEST_SMOKE', 'kind': 'test'}
 assert json.loads(get('/api/diag?id=TEST_SMOKE&kind=test', json.dumps(d).encode()))['ok']
 assert json.loads(get('/api/diag?id=TEST_SMOKE&kind=test'))['id'] == 'TEST_SMOKE'

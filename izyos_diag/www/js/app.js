@@ -265,23 +265,43 @@ const AUTO = [
   { id: 'battery', run: async d => { const r = await api.get('/api/battery'); return { ...evalBattery(r, d.formFactor, S.settings), details: { raw: r } }; } },
   { id: 'thermal', run: async () => evalThermal(await api.get('/api/thermal')) },
   { id: 'network', run: async d => { const r = await api.get('/api/network'); return { ...evalNetwork(r, d.formFactor), details: { raw: r } }; } },
-  { id: 'memory', run: async d => evalMemory(await api.get('/api/memtest').catch(() => null), d.system) },
+  {
+    id: 'memory', solo: true, run: async (d, step) => {
+      const m = await api.get('/api/memtest').catch(() => null);
+      // test rapide par le moteur : écriture puis relecture de 5 motifs sur une partie de la mémoire libre
+      let q = null;
+      try {
+        step('Test rapide de la mémoire vive (écriture / relecture, ~30 s)…');
+        const { job } = await api.post('/api/ramtest?mb=2048');
+        q = await pollJob(job, { every: 1000, timeoutS: 240, onTick: (st, s) => step(`Test rapide de la mémoire vive : ${st.stage || '…'} (${s} s)`) });
+      } catch (e) { q = { error: e.message }; }
+      return evalMemory(m, d.system, q);
+    },
+  },
   { id: 'activation', run: async () => evalActivation(await api.get('/api/activation')) },
   { id: 'security', run: async d => evalSecurity(await api.get('/api/security'), d.kind) },
   { id: 'updates', run: async (d, step) => { step(`Recherche des mises à jour ${PLATFORM === 'mac' ? 'macOS' : PLATFORM === 'linux' ? 'du système' : 'Windows'} (jusqu'à 45 s)…`); return evalUpdates(await api.get('/api/updates')); } },
   {
-    id: 'perf', run: async (d, step) => {
+    id: 'perf', solo: true, run: async (d, step) => {
       const p = { threads: navigator.hardwareConcurrency || 4 };
-      step('Processeur (1 cœur)…'); p.cpuSingle = Math.round((await cpuWork(1, 3000).promise) / 3);
-      step(`Processeur (${p.threads} threads)…`); p.cpuMulti = Math.round((await cpuWork(p.threads, 3000).promise) / 3);
-      // mémoire + disque mesurés par Windows (winsat) en arrière-plan : le moteur reste disponible
+      // score processeur mesuré par le moteur (compression + empreinte SHA-256), comparable d'un PC à l'autre
+      try {
+        const { job } = await api.post('/api/cpubench');
+        const c = await pollJob(job, { every: 700, timeoutS: 60, onTick: st => step(st.stage === 'cpuN' ? `Processeur (tous les cœurs)…` : 'Processeur (1 cœur)…') });
+        Object.assign(p, { cpuSingle: c.cpuSingle, cpuMulti: c.cpuMulti, threads: c.threads || p.threads, cpuEngine: 2 });
+      } catch {
+        step('Processeur (1 cœur)…'); p.cpuSingle = Math.round((await cpuWork(1, 3000).promise) / 3);
+        step(`Processeur (${p.threads} threads)…`); p.cpuMulti = Math.round((await cpuWork(p.threads, 3000).promise) / 3);
+      }
       const STAGE = { mem: 'Mémoire', read: 'Disque — lecture', write: 'Disque — écriture', random: 'Disque — accès aléatoires' };
-      step('Mémoire et disque (winsat, ~1 min)…');
+      const tool = PLATFORM === 'windows' ? 'winsat' : 'moteur';
+      step(`Mémoire et disque (${tool}, ~1 min)…`);
       try {
         const { job } = await api.post('/api/bench/start');
-        const r = await pollJob(job, { every: 1500, timeoutS: 260, onTick: (st, s) => step(`${STAGE[st.stage] || 'Mesure'} (winsat)… ${s} s`) });
+        const r = await pollJob(job, { every: 1500, timeoutS: 300, onTick: (st, s) => step(`${STAGE[st.stage] || 'Mesure'} (${tool})… ${s} s`) });
         p.memMBs = r.memMBs; p.diskRead = r.readMBs; p.diskWrite = r.writeMBs; p.diskRandom = r.randomReadMBs;
-        if (r.readMBs == null) p.diskError = r.raw || r.error || 'winsat indisponible (droits administrateur ?)';
+        if (r.diskEngine) p.diskEngine = r.diskEngine;
+        if (r.readMBs == null) p.diskError = r.raw || r.error || 'mesure indisponible (droits administrateur ?)';
       } catch (e) { p.diskError = e.message; }
       return evalPerf(p, d.system);
     },
@@ -304,8 +324,8 @@ async function runAutoTests(only = null) {
   }, 2000);
   if (S.view === 'diag' && S.step === 'auto') renderPanel();
   refreshSide();
-  for (const a of list) {
-    if (S.diag !== d) break;
+  const runOne = async a => {
+    if (S.diag !== d) return;
     const cur = d.tests[a.id];
     cur.summary = 'Test en cours…'; cur.active = true; updateAutoRow(a.id);
     try {
@@ -315,7 +335,12 @@ async function runAutoTests(only = null) {
       d.tests[a.id] = { status: 'untested', summary: `Erreur : ${e.message}`, defects: [], auto: true, ts: new Date().toISOString() };
     }
     updateAutoRow(a.id); refreshSide(); save();
-  }
+  };
+  // tests légers en parallèle (4 à la fois), puis mémoire et benchmark seuls (mesures non faussées)
+  const light = list.filter(a => !a.solo), solo = list.filter(a => a.solo);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(4, light.length) }, async () => { while (next < light.length) await runOne(light[next++]); }));
+  for (const a of solo) await runOne(a);
   clearInterval(peakTimer);
   S.autoRunning = false;
   refreshSide();

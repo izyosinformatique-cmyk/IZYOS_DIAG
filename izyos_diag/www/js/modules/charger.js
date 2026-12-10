@@ -1,5 +1,6 @@
 // Test du chargeur : passage secteur → batterie → secteur détecté en direct, vitesse de charge mesurée
 import { api, checklist, checklistResult, fmtNum } from '../ui.js';
+import { liveStream } from '../ui.js';
 
 const ITEMS = [
   { key: 'original', label: 'Chargeur d\'origine ou de puissance adaptée (W indiqués sur l\'étiquette)', defect: 'Chargeur inadapté / non d\'origine', opts: ['ok', 'warn', 'fail', 'na'] },
@@ -48,7 +49,11 @@ export default {
     const poll = async () => {
       if (busy) return; busy = true;
       let p = null; try { p = await api.get('/api/power'); } catch { /* */ } finally { busy = false; }
-      if (!p || !el.isConnected) return;
+      handle(p);
+    };
+    // branchement / débranchement vus en direct : le moteur surveille le chargeur 2 fois par seconde
+    const handle = p => {
+      if (!p || p.error || !el.isConnected) return;
       const q = s => el.querySelector(s);
       if (!p.present) { d.noBattery = true; q('#ch-src').textContent = 'pas de batterie'; evaluate(); return; }
       const on = p.powerOnline;
@@ -69,7 +74,8 @@ export default {
     };
     el.querySelector('#ch-reset').onclick = () => { d.steps = {}; d.maxChargeW = null; prev = null; paintSteps(); evaluate(); ctx.save(); };
     checklist(el.querySelector('#ch-ck'), ITEMS, d.checks, () => { evaluate(); ctx.save(); });
-    paintSteps(); poll(); timer = setInterval(poll, 1000);
-    return () => clearInterval(timer);
+    paintSteps();
+    const stop = liveStream('/api/power/stream', { onData: handle, onFail: () => { poll(); timer = setInterval(poll, 1000); } });
+    return () => { stop(); clearInterval(timer); };
   },
 };

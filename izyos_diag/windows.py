@@ -4,11 +4,13 @@
 Les mesures matérielles (WMI/CIM, capteurs constructeurs, LibreHardwareMonitor, Wi-Fi, winsat…) restent
 celles de la 1.7.3, regroupées dans collecteur_windows.ps1. Deux collecteurs tournent en permanence :
   « mesures »  : températures, batterie, chargeur, luminosité, module capteurs, ports (réponses rapides)
-  « analyses » : identification, sécurité, mises à jour, SMART, réseau, pilotes… (peuvent durer)
-ainsi un relevé de température n'attend jamais la fin d'une recherche de mises à jour.
+  « analyses » (×3) : identification, sécurité, mises à jour, SMART, réseau, pilotes… (peuvent durer),
+ainsi un relevé de température n'attend jamais la fin d'une recherche de mises à jour, et les tests
+automatiques tournent en parallèle.
 """
 import json
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -18,7 +20,7 @@ from . import paths
 
 CREATE_NO_WINDOW = 0x08000000
 
-FAST = {'Get-Thermal', 'Get-BatteryInfo', 'Get-PowerState', 'Get-Brightness', 'Set-Brightness', 'Get-LhmStatus',
+FAST = {'Get-Thermal', 'Get-PowerState', 'Get-Brightness', 'Set-Brightness', 'Get-LhmStatus',
         'Start-Lhm', 'Stop-Lhm', 'Start-LhmInstall', 'Get-UsbSnapshot', 'Get-Displays', 'Get-EthernetAdapters',
         'Start-BenchJob', 'Get-JobStatus', 'Test-IsAdmin'}
 
@@ -97,7 +99,8 @@ class Collector:
     def __init__(self, log):
         self.log = log
         self.fast = Worker('mesures', log)
-        self.slow = Worker('analyses', log)
+        self.slow = [Worker(f'analyses {i}', log) for i in (1, 2, 3)]
+        self.pool = queue.Queue()
 
     def start(self):
         errs = []
@@ -107,27 +110,35 @@ class Collector:
                 w.start()
             except Exception as e:
                 errs.append(str(e))
-        ts = [threading.Thread(target=go, args=(w,)) for w in (self.fast, self.slow)]
+        ts = [threading.Thread(target=go, args=(w,)) for w in [self.fast] + self.slow]
         [t.start() for t in ts]
         [t.join() for t in ts]
+        for w in self.slow:
+            self.pool.put(w)
         if errs:
             raise RuntimeError('; '.join(errs))
 
     def call(self, fn, **args):
-        return (self.fast if fn in FAST else self.slow).call(fn, **args)
+        if fn in FAST:
+            return self.fast.call(fn, **args)
+        w = self.pool.get()
+        try:
+            return w.call(fn, **args)
+        finally:
+            self.pool.put(w)
 
     def stop(self):
         try:
             self.fast.call('Stop-Lhm', timeout=10)
         except Exception:
             pass
-        for w in (self.fast, self.slow):
+        for w in [self.fast] + self.slow:
             try:
                 w.proc.stdin.close()
             except Exception:
                 pass
         time.sleep(0.5)
-        for w in (self.fast, self.slow):
+        for w in [self.fast] + self.slow:
             w.kill()
 
 
