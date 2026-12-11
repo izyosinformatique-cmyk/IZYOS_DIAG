@@ -6,6 +6,14 @@
   <title>IZYOS Diagnostic</title>
   <link rel="icon" href="img/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/app.css">
+  <script>
+    // erreurs de l'interface consignées dans le journal du moteur (diagnostic à distance)
+    (function () {
+      var send = function (t) { try { navigator.sendBeacon('/api/clientlog', String(t).slice(0, 600)); } catch (e) { } };
+      window.addEventListener('error', function (e) { send((e.message || 'erreur') + ' @ ' + (e.filename || '') + ':' + (e.lineno || '')); });
+      window.addEventListener('unhandledrejection', function (e) { send('promesse : ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)); });
+    })();
+  </script>
   <script type="module" src="js/app.js"></script>
 </head>
 <body>

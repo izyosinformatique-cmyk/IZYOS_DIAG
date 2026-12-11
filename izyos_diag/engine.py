@@ -1275,6 +1275,8 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if path != '/api/bye':
             STATE['bye_at'] = None
+        if len(STATE.setdefault('paths', [])) < 40:
+            STATE['paths'].append(f'{method} {path}')
         try:
             if path in ('/', '/index.html'):
                 return self.file(WWW, 'index.html')
@@ -1285,6 +1287,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(WWW, path)
             if path == '/api/bye':
                 STATE['bye_at'] = time.time(); return self.j({'ok': True})
+            if path == '/api/clientlog':                       # erreurs JavaScript de la fenêtre → journal
+                n = int(self.headers.get('Content-Length') or 0)
+                if 0 < n < 8000:
+                    log('Interface : ' + self.rfile.read(n).decode('utf-8', 'replace')[:600], 'yellow')
+                return self.j({'ok': True})
             if path == '/api/ping':
                 return self.j({'ok': True, 'version': VERSION, 'date': DATE})
             if path == '/api/session':
@@ -1905,7 +1912,7 @@ def serve(port=8765, port_file='', owner='', open_ui=True):
             while time.time() - t0 < 90 and not (STATE['last_ui'] and STATE.get('ui_config')):
                 time.sleep(0.5)
             time.sleep(3)
-            write_file(os.environ['IZYOS_SELFTEST'], json.dumps({'native': bool(STATE.get('native')), 'ui': bool(STATE['last_ui']),
+            write_file(os.environ['IZYOS_SELFTEST'], json.dumps({'native': bool(STATE.get('native')), 'ui': bool(STATE['last_ui']), 'paths': STATE.get('paths', []),
                                                                  'config': bool(STATE.get('ui_config')), 'seconds': round(time.time() - t0, 1)}))
             STATE['running'] = False
         threading.Thread(target=selftest, daemon=True).start()
