@@ -1504,6 +1504,32 @@ class Handler(BaseHTTPRequestHandler):
             return self.j(get_brightness())
         if path == '/api/bench/start':
             return self.j(start_bench())
+        if path == '/api/events':
+            return self.j(events_info())
+        if path == '/api/panels':
+            return self.j(panels_info())
+        if path == '/api/special':
+            return self.j(special_devices())
+        if path == '/api/surface':
+            tg = surface_targets()
+            if not tg:
+                return self.j({'error': 'aucun disque interne trouvé'}, 400)
+            return self.j(start_job('surface', lambda job: labo.disk_surface(job, tg, int(q.get('samples', 200)))))
+        if path == '/api/stability':
+            return self.j(start_job('stab', lambda job: labo.stability(job, max(30, min(1800, int(q.get('seconds', 300)))))))
+        if path == '/api/job/cancel':
+            j = JOBS.get(q.get('id', ''))
+            if j:
+                j['cancel'] = True
+            return self.j({'ok': bool(j)})
+        if path == '/api/usbvolumes':
+            if IS_WIN:
+                return self.j(WIN.call('Get-RemovableVolumes'))
+            if IS_MAC:
+                return self.j({'volumes': [{'letter': os.path.join('/Volumes', v), 'label': v} for v in os.listdir('/Volumes') if os.path.ismount(os.path.join('/Volumes', v)) and v != 'Macintosh HD']})
+            return self.j({'volumes': [], 'na': True})
+        if path == '/api/usbspeed':
+            return self.j(start_job('usb', lambda job: usb_speed(job, q.get('target', ''))))
         if path == '/api/cpubench':
             return self.j(start_job('cpu', lambda job: job['res'].update(labo.cpu_bench(4, lambda st: job.__setitem__('stage', st)))))
         if path == '/api/ramtest':
@@ -1530,7 +1556,7 @@ class Handler(BaseHTTPRequestHandler):
                 st = pdf_status(j)
             else:
                 st = {'done': j['done'], 'elapsed': round(time.time() - j['started']), 'stage': j['stage'], 'progress': j.get('progress')}
-                if j['done']:
+                if j['done'] or j['type'] in ('stab', 'surface'):   # suivi en direct
                     st.update(j['res'])
             if st.get('done'):
                 JOBS.pop(q['id'], None)
@@ -1707,6 +1733,109 @@ def cooling_start(seconds):
     STATE['cooling'] = c
     log(f"Test de chauffe : repos {c.plan[0][1]} s, charge {seconds} s, refroidissement {c.plan[2][1]} s.")
     return c.info()
+
+
+# ------------------------------------------------------------------ diagnostic approfondi (2.7)
+
+def events_info():
+    if IS_WIN:
+        return WIN.call('Get-EventHistory')
+    if IS_MAC:
+        return {'na': True}
+    o = {'days': 30, 'bsod': 0, 'unexpected': 0, 'wheaFatal': 0, 'wheaCorrected': 0, 'diskErrors': 0, 'ntfs': 0, 'gpuResets': 0,
+         'appCrashes': 0, 'minidumps': 0, 'items': [], 'error': '', 'platform': 'linux'}
+    out = run(['journalctl', '-k', '--since', '30 days ago', '-p', '4', '-o', 'short-iso', '--no-pager'], 30)
+    if not out:
+        o['error'] = 'journal système non lisible (droits administrateur ?)'
+        return o
+    for line in out.splitlines():
+        kind = None
+        if re.search(r'Machine check|mce: \[Hardware Error\]|Hardware Error', line):
+            kind = 'whea-c' if re.search(r'corrected', line, re.I) else 'whea'
+        elif re.search(r'I/O error|critical medium error|ata\d+.*(failed command|error)|nvme.*(timeout|reset controller)', line, re.I):
+            kind = 'disk'
+        elif re.search(r'GPU has fallen|ring .* timeout|NVRM: Xid|i915.*GPU HANG', line, re.I):
+            kind = 'gpu'
+        elif re.search(r'EXT4-fs error|BTRFS error|XFS.*corruption', line, re.I):
+            kind = 'ntfs'
+        if not kind:
+            continue
+        key = {'whea': 'wheaFatal', 'whea-c': 'wheaCorrected', 'disk': 'diskErrors', 'gpu': 'gpuResets', 'ntfs': 'ntfs'}[kind]
+        o[key] += 1
+        if len(o['items']) < 40 and o[key] <= 5:
+            o['items'].append({'kind': kind, 'date': line[:19], 'text': line[line.find(': ', 20) + 2:][:160] if ': ' in line[20:] else line[:160]})
+    o['items'].sort(key=lambda x: x['date'], reverse=True)
+    return o
+
+
+def panels_info():
+    out = []
+    if IS_WIN:
+        import base64
+        for p in (WIN.call('Get-PanelEdid') or {}).get('panels') or []:
+            e = labo.parse_edid(base64.b64decode(p['edid'])) if p.get('edid') else None
+            if e:
+                e['internal'] = bool(p.get('internal'))
+                out.append(e)
+    elif not IS_MAC:
+        for f in sorted(glob.glob(os.path.join(SYS + '/sys/class/drm', '*', 'edid'))):
+            try:
+                b = open(f, 'rb').read()
+            except Exception:
+                continue
+            e = labo.parse_edid(b)
+            if e:
+                conn = os.path.basename(os.path.dirname(f))
+                e['internal'] = bool(re.search(r'eDP|LVDS|DSI', conn))
+                e['connector'] = re.sub(r'^card\d+-', '', conn)
+                out.append(e)
+    return {'panels': out}
+
+
+def special_devices():
+    if IS_WIN:
+        return WIN.call('Get-SpecialDevices')
+    devs = []
+    if not IS_MAC:
+        for line in run(['lsusb']).splitlines():
+            m = re.search(r'ID \w{4}:\w{4} (.+)$', line)
+            name = m.group(1) if m else line
+            for rx, kind in ((r'fingerprint|validity|synaptics.*(FS|fp)|goodix|elan.*(fp|finger)|egis', 'Lecteur d\'empreintes'),
+                             (r'smart ?card|ccid|O2 Micro|Alcor.*card', 'Lecteur de cartes à puce'),
+                             (r'\bNFC\b', 'NFC'), (r'WWAN|LTE|Mobile Broadband|Sierra Wireless|Quectel|Fibocom', 'Modem 4G / 5G')):
+                if re.search(rx, name, re.I):
+                    devs.append({'kind': kind, 'name': name.strip(), 'cls': 'USB', 'status': 'OK', 'ok': True})
+                    break
+    return {'devices': devs}
+
+
+def surface_targets():
+    t = []
+    if IS_WIN:
+        for d in (WIN.call('Get-StorageHealth') or {}).get('disks') or []:
+            if (d.get('bus') or '').upper() not in ('USB', 'SD', 'MMC', 'FILE BACKED VIRTUAL', 'ISCSI') and d.get('id') not in (None, ''):
+                t.append({'name': f"{d.get('model') or 'Disque'} ({d.get('sizeGB')} Go)", 'path': rf"\\.\PhysicalDrive{d['id']}", 'type': d.get('mediaType', '')})
+    elif IS_MAC:
+        try:
+            pl = plistlib.loads(run(['diskutil', 'list', '-plist', 'internal', 'physical']).encode())
+            for n in pl.get('WholeDisks', []):
+                t.append({'name': n, 'path': f'/dev/r{n}', 'type': ''})
+        except Exception:
+            pass
+    else:
+        for d in lsblk_disks():
+            if not d.get('removable') and d.get('bus') not in ('USB', 'MMC') and (d.get('sizeGB') or 0) >= 1:
+                t.append({'name': f"{d.get('model') or d['id']} ({d.get('sizeGB')} Go)", 'path': f"/dev/{d['id']}", 'type': d.get('mediaType', '')})
+    return t
+
+
+def usb_speed(job, target):
+    """Vitesse réelle d'un port USB : écriture puis lecture d'un fichier temporaire sur la clé de test (supprimé ensuite)."""
+    job['res'].update({'readMBs': None, 'writeMBs': None, 'target': target})
+    if IS_WIN:
+        labo.win_file_bench(job, target.rstrip('\\') + '\\', max_bytes=256 * 1048576)
+    elif IS_MAC:
+        file_bench(job, target)
 
 
 def os_caption():

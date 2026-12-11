@@ -19,7 +19,7 @@ if sys.platform == "win32":
         datas.append((str(PKG / "capteurs"), "capteurs"))
     # fenêtre propre (WebView2 de Windows) : uniquement le moteur d'affichage Edge de pywebview
     hidden += ["webview", "webview.platforms.winforms", "webview.platforms.edgechromium", "clr", "psutil"]
-    _v = tuple(int(x) for x in VERSION.split(".")) + (0,)
+    _v = tuple(int(x) for x in VERSION.split("-")[0].split(".")) + (int(VERSION.split("beta.")[1]) if "beta." in VERSION else 0,)
     (ROOT / "build" / "version_info.txt").write_text(
         (ROOT / "build" / "version_info.template").read_text(encoding="utf-8")
         .replace("{VTUPLE}", str(_v)).replace("{VERSION}", VERSION), encoding="utf-8")
@@ -44,8 +44,8 @@ if sys.platform == "darwin":
         info_plist={
             "CFBundleName": "IZYOS Diagnostic",
             "CFBundleDisplayName": "IZYOS Diagnostic",
-            "CFBundleShortVersionString": VERSION,
-            "CFBundleVersion": VERSION,
+            "CFBundleShortVersionString": VERSION.split("-")[0],
+            "CFBundleVersion": VERSION.replace("-beta.", "."),
             "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "11.0",
             "NSDesktopFolderUsageDescription": "Enregistrement des diagnostics et des rapports.",

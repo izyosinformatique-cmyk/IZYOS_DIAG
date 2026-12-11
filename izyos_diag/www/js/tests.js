@@ -17,6 +17,8 @@ export const TESTS = [
   { id: 'perf',       label: 'Benchmark performances',       cat: 'Performances',  type: 'auto',   weight: 4,  forms: ALL, critical: false, required: false, icon: '🚀' },
   { id: 'security',   get label() { return PLATFORM === 'mac' ? 'Sécurité & verrouillages' : 'BIOS & verrouillages'; },         cat: 'Sécurité',      type: 'auto',   weight: 4,  forms: ALL, critical: true,  required: false, icon: '🔐' },
   { id: 'updates',    get label() { return PLATFORM === 'mac' ? 'macOS & mises à jour' : PLATFORM === 'linux' ? 'Système & mises à jour' : 'Windows & mises à jour'; }, cat: 'Système',       type: 'auto',   weight: 2,  forms: ALL, critical: false, required: false, icon: '🔄' },
+  { id: 'events',     label: 'Historique des pannes (30 j)', cat: 'Système',       type: 'auto',   weight: 4,  forms: ALL, critical: false, required: false, icon: '📜' },
+  { id: 'surface',    label: 'Surface du disque',            cat: 'Stockage',      type: 'auto',   weight: 6,  forms: ALL, critical: true,  required: false, icon: '🧭' },
   { id: 'screen',     label: 'Écran',                        cat: 'Affichage',     type: 'manual', weight: 12, forms: ['laptop', 'aio'], critical: true, required: true, icon: '🖥️' },
   { id: 'keyboard',   label: 'Clavier',                      cat: 'Saisie',        type: 'manual', weight: 10, forms: ['laptop'], critical: true, required: true, icon: '⌨️' },
   { id: 'touchpad',   label: 'Pavé tactile',                 cat: 'Saisie',        type: 'manual', weight: 6,  forms: ['laptop'], critical: true, required: true, icon: '🖱️' },
@@ -25,6 +27,8 @@ export const TESTS = [
   { id: 'webcam',     label: 'Webcam',                       cat: 'Multimédia',    type: 'manual', weight: 4,  forms: ['laptop', 'aio'], critical: false, required: false, icon: '📷' },
   { id: 'ports',      label: 'Ports & connectiques',         cat: 'Connectique',   type: 'manual', weight: 8,  forms: ALL, critical: false, required: true, icon: '🔌' },
   { id: 'charger',    label: 'Chargeur & charge',            cat: 'Alimentation',  type: 'manual', weight: 6,  forms: ['laptop'], critical: true, required: false, icon: '⚡' },
+  { id: 'stability',  label: 'Stabilité processeur + mémoire', cat: 'Performances', type: 'manual', weight: 6, forms: ALL, critical: true, required: false, icon: '🧪' },
+  { id: 'gpu',        label: 'Carte graphique (3D)',         cat: 'Affichage',     type: 'manual', weight: 4,  forms: ALL, critical: false, required: false, icon: '🎮' },
   { id: 'cooling',    label: 'Ventilation sous charge',      cat: 'Refroidissement', type: 'manual', weight: 6, forms: ALL, critical: false, required: false, icon: '🌀' },
 ];
 export const TEST_BY_ID = Object.fromEntries(TESTS.map(t => [t.id, t]));
@@ -118,16 +122,71 @@ export const applicable = (test, form) => test.forms.includes(form || 'desktop')
 const D = (text, critical = false) => ({ text, critical });
 const r0 = v => (v == null || isNaN(v) ? null : Math.round(v));
 
-export function evalDevices(d) {
+export function evalDevices(d, extra = {}) {
   if (!d) return { status: 'untested', summary: 'Données indisponibles', defects: [] };
-  if (d.na) return { status: 'na', summary: 'Non applicable sur Mac (pilotes intégrés à macOS)', defects: [] };
+  const sp = (extra.special && extra.special.devices) || [];
+  const panels = (extra.panels && extra.panels.panels) || [];
+  const spText = sp.length ? ` · ${[...new Set(sp.map(x => x.kind))].join(', ')}` : '';
+  const spDef = sp.filter(x => !x.ok).map(x => D(`${x.kind} en erreur : ${x.name}`));
+  const extraMeasures = { special: sp, panels };
+  if (d.na) return { status: 'na', summary: 'Non applicable sur Mac (pilotes intégrés à macOS)', defects: [], measures: extraMeasures };
   const errs = d.errors || [];
   const disabled = errs.filter(e => e.code === 22);
   const real = errs.filter(e => e.code !== 22);
-  const defects = real.map(e => D(`Périphérique en erreur (code ${e.code}${e.code === 28 ? ' – pilote manquant' : ''}) : ${e.name || e.id}`));
+  const defects = real.map(e => D(`Périphérique en erreur (code ${e.code}${e.code === 28 ? ' – pilote manquant' : ''}) : ${e.name || e.id}`)).concat(spDef.filter(x => !real.some(e => x.text.includes(e.name))));
   let summary = real.length ? `${real.length} périphérique(s) en erreur` : 'Tous les périphériques fonctionnent';
   if (disabled.length) summary += ` · ${disabled.length} désactivé(s)`;
-  return { status: real.length ? 'warn' : 'ok', summary, defects, measures: { errors: real.length, disabled: disabled.length, total: d.total } };
+  summary += spText;
+  const p = panels.find(x => x.internal) || panels[0];
+  if (p) summary += ` · dalle ${panelText(p)}`;
+  return { status: real.length || spDef.length ? 'warn' : 'ok', summary, defects, measures: { errors: real.length, disabled: disabled.length, total: d.total, ...extraMeasures } };
+}
+
+export function panelText(p) {
+  return [p.makerName, p.model || p.productCode, p.sizeInch ? `≈${String(p.sizeInch).replace('.', ',')}"` : '', p.year ? `fabriquée ${p.week ? `sem. ${p.week} ` : ''}${p.year}` : ''].filter(Boolean).join(' ');
+}
+
+// Historique des pannes : journaux du système sur 30 jours
+export function evalEvents(e) {
+  if (!e) return { status: 'untested', summary: 'Données indisponibles', defects: [] };
+  if (e.na) return { status: 'na', summary: 'Non disponible sur Mac (pas de journal exploitable sans droits étendus)', defects: [] };
+  if (e.error && !e.items?.length && !e.bsod && !e.unexpected) return { status: 'untested', summary: `Journaux illisibles : ${e.error}`, defects: [] };
+  const defects = []; let st = 'ok';
+  const up = s => { if (s === 'fail' || (s === 'warn' && st === 'ok')) st = s; };
+  if (e.wheaFatal) { up('fail'); defects.push(D(`${e.wheaFatal} erreur(s) matérielle(s) fatale(s) (processeur, mémoire ou carte mère)`, true)); }
+  if (e.bsod >= 3) { up('fail'); defects.push(D(`${e.bsod} écrans bleus en 30 jours (instabilité matérielle ou pilote)`)); }
+  else if (e.bsod) { up('warn'); defects.push(D(`${e.bsod} écran(s) bleu(s) en 30 jours`)); }
+  if (e.diskErrors >= 10) { up('fail'); defects.push(D(`${e.diskErrors} erreurs disque dans les journaux (disque ou câble défaillant)`)); }
+  else if (e.diskErrors) { up('warn'); defects.push(D(`${e.diskErrors} erreur(s) disque dans les journaux`)); }
+  if (e.ntfs) { up('warn'); defects.push(D(`${e.ntfs} corruption(s) du système de fichiers`)); }
+  if (e.unexpected >= 3) { up('warn'); defects.push(D(`${e.unexpected} arrêts brutaux (coupure, plantage ou batterie vide)`)); }
+  if (e.gpuResets >= 3) { up('warn'); defects.push(D(`${e.gpuResets} plantages du pilote graphique`)); }
+  if (e.wheaCorrected >= 10) { up('warn'); defects.push(D(`${e.wheaCorrected} erreurs matérielles corrigées (à surveiller)`)); }
+  const parts = [];
+  if (e.bsod) parts.push(`${e.bsod} écran(s) bleu(s)`);
+  if (e.unexpected) parts.push(`${e.unexpected} arrêt(s) brutal(aux)`);
+  if (e.wheaFatal || e.wheaCorrected) parts.push(`${e.wheaFatal + e.wheaCorrected} erreur(s) matérielle(s)`);
+  if (e.diskErrors) parts.push(`${e.diskErrors} erreur(s) disque`);
+  if (e.gpuResets) parts.push(`${e.gpuResets} plantage(s) graphique(s)`);
+  const summary = parts.length ? `30 derniers jours : ${parts.join(', ')}` : 'Aucune panne enregistrée sur 30 jours';
+  return { status: st, summary, defects, measures: { bsod: e.bsod, unexpected: e.unexpected, wheaFatal: e.wheaFatal, wheaCorrected: e.wheaCorrected, diskErrors: e.diskErrors, ntfs: e.ntfs, gpuResets: e.gpuResets, appCrashes: e.appCrashes, minidumps: e.minidumps }, details: { items: (e.items || []).slice(0, 20) } };
+}
+
+// Surface du disque : lectures réparties sur tout le disque
+export function evalSurface(r) {
+  if (!r || r.error && !r.disks) return { status: 'untested', summary: r ? `Test impossible : ${r.error}` : 'Données indisponibles', defects: [] };
+  const disks = r.disks || [];
+  if (!disks.length) return { status: 'untested', summary: 'Aucun disque interne testé', defects: [] };
+  const defects = []; let st = 'ok'; const parts = [];
+  for (const d of disks) {
+    if (d.error) { parts.push(`${d.name} : non testé (${d.error})`); if (st === 'ok') st = 'untested'; continue; }
+    const n = d.samples.length;
+    if (d.errors) { st = 'fail'; defects.push(D(`${d.name} : ${d.errors} zone(s) illisible(s) (secteurs défectueux vers ${d.errorAt.slice(0, 3).join(', ')} Go)`, true)); }
+    else if (d.slow > Math.max(2, n * 0.05)) { if (st !== 'fail') st = 'warn'; defects.push(D(`${d.name} : ${d.slow} zone(s) très lente(s) sur ${n} (disque fatigué)`)); }
+    parts.push(`${d.name} : ${n} zones lues, ${Math.round(d.medianMBs || 0)} Mo/s (min ${Math.round(d.minMBs || 0)})${d.errors ? `, ${d.errors} illisible(s)` : d.slow ? `, ${d.slow} lente(s)` : ''}`);
+  }
+  if (st === 'untested' && disks.some(d => !d.error)) st = 'ok';
+  return { status: st, summary: parts.join(' · '), defects, measures: { disks: disks.map(d => ({ name: d.name, medianMBs: d.medianMBs, minMBs: d.minMBs, errors: d.errors, slow: d.slow, zones: d.samples?.length })) }, details: { curves: disks.map(d => ({ name: d.name, samples: d.samples })) } };
 }
 
 export function evalMemory(m, sys, q = null) {
@@ -138,10 +197,13 @@ export function evalMemory(m, sys, q = null) {
   const freqs = mods.map(x => x.configuredSpeed || x.speed).filter(Boolean);
   const freq = freqs.length ? Math.min(...freqs) : null;
   const sizes = mods.map(x => x.sizeGB);
-  const desc = ram.totalGB ? [`${ram.totalGB} Go`, types, freq ? `${freq} MHz` : '',
+  let desc = ram.totalGB ? [`${ram.totalGB} Go`, types, freq ? `${freq} MHz` : '',
     mods.length && /soud/i.test(mods[0].slot || '') ? '(mémoire unifiée soudée)' :
     mods.length ? `(${mods.length > 1 && sizes.every(v => v === sizes[0]) ? `${mods.length} × ${sizes[0]} Go` : sizes.map(v => v + ' Go').join(' + ')}${ram.slots ? `, ${mods.length}/${ram.slots} emplacements` : ''})` : ''].filter(Boolean).join(' ') : 'Mémoire non identifiée';
-  const measures = { totalGB: ram.totalGB, visibleGB: ram.visibleGB, type: types, mhz: freq, modules: mods.length, slots: ram.slots, date: m && m.date };
+  const brands = mods.filter(x => x.manufacturer || x.partNumber).map(x => [x.manufacturer && !/^(unknown|undefined|0+|[0-9A-F]{4})$/i.test(x.manufacturer) ? x.manufacturer : '', (x.partNumber || '').trim()].filter(Boolean).join(' ')).filter(Boolean);
+  const measures = { totalGB: ram.totalGB, visibleGB: ram.visibleGB, type: types, mhz: freq, modules: mods.length, slots: ram.slots, date: m && m.date, parts: brands };
+  const uniq = [...new Set(brands)];
+  if (uniq.length) desc += ` · ${uniq.join(' + ')}`;
   const defects = []; let st = 'ok';
   if (ram.totalGB && ram.visibleGB && ram.visibleGB < ram.totalGB - Math.max(1, ram.totalGB * 0.15)) {
     st = 'warn'; defects.push(D(`Seulement ${ram.visibleGB} Go utilisables sur ${ram.totalGB} Go installés (barrette mal reconnue ?)`));

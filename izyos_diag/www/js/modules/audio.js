@@ -62,8 +62,21 @@ async function loopback(onStep) {
     const thd = Math.sqrt(h.reduce((s, x) => s + amp(x) ** 2, 0)) / amp(fund) * 100;
     res.push({ freq: f, snr: Math.round(fund - noise), thd: Math.round(thd * 10) / 10, level: Math.round(fund) });
   }
+  // gauche puis droite : chaque haut-parleur seul, mesuré au micro
+  const sides = {};
+  for (const [side, pan] of [['left', -1], ['right', 1]]) {
+    onStep && onStep(side === 'left' ? 'Haut-parleur gauche…' : 'Haut-parleur droit…');
+    const noise = await avg(() => level(1000), 4);
+    const o = a.createOscillator(), g = a.createGain(), p = a.createStereoPanner();
+    o.frequency.value = 1000; g.gain.value = 0.5; p.pan.value = pan;
+    o.connect(g).connect(p).connect(a.destination); o.start();
+    await sleep(350);
+    const lvl = await avg(() => level(1000));
+    o.stop(); await sleep(200);
+    sides[side] = { snr: Math.round(lvl - noise), level: Math.round(lvl) };
+  }
   stream.getTracks().forEach(t => t.stop());
-  return res;
+  return { res, sides };
 }
 
 export default {
@@ -92,7 +105,7 @@ export default {
       </div>
       <div class="card">
         <h4>Analyse automatique haut-parleurs → microphone <span class="tag">indicatif</span></h4>
-        <p class="muted">Le PC joue 3 fréquences et les mesure avec son propre micro : détecte l'absence de son et une distorsion anormale (grésillement). Faire le test dans un endroit calme.</p>
+        <p class="muted">Le PC joue 3 fréquences puis le haut-parleur gauche et le droit séparément, et les mesure avec son propre micro : détecte un haut-parleur muet ou faible, une distorsion anormale (grésillement) et vérifie le micro. Faire le test dans un endroit calme, volume à 50 %.</p>
         <button class="btn" id="au-loop">Lancer l'analyse</button>
         <div id="au-loop-res"></div>
       </div>
@@ -123,20 +136,29 @@ export default {
       if (!d.loopback) return;
       const lb = d.loopback;
       el.querySelector('#au-loop-res').innerHTML = `<table class="tbl small"><tr><th>Fréquence</th><th>Signal capté (SNR)</th><th>Distorsion (THD)</th></tr>
-        ${lb.results.map(r => `<tr><td>${r.freq} Hz</td><td class="${r.snr < 10 ? 'txt-fail' : ''}">${r.snr} dB</td><td class="${r.thd > 15 ? 'txt-warn' : ''}">${r.thd} %</td></tr>`).join('')}</table>
+        ${lb.results.map(r => `<tr><td>${r.freq} Hz</td><td class="${r.snr < 10 ? 'txt-fail' : ''}">${r.snr} dB</td><td class="${r.thd > 15 ? 'txt-warn' : ''}">${r.thd} %</td></tr>`).join('')}
+        ${lb.sides ? `<tr><td>Gauche seul</td><td class="${lb.sides.left.snr < 10 ? 'txt-fail' : ''}">${lb.sides.left.snr} dB</td><td>—</td></tr><tr><td>Droite seul</td><td class="${lb.sides.right.snr < 10 ? 'txt-fail' : ''}">${lb.sides.right.snr} dB</td><td>—</td></tr>` : ''}</table>
         <p class="${lb.verdict === 'ok' ? 'txt-ok' : 'txt-warn'}">${esc(lb.text)}</p>`;
     };
     el.querySelector('#au-loop').onclick = async e => {
       const btn = e.target; btn.disabled = true;
       try {
-        const results = await loopback(t => (btn.textContent = t));
+        const { res: results, sides } = await loopback(t => (btn.textContent = t));
         const heard = results.filter(r => r.snr >= 10).length;
         const dist = results.filter(r => r.snr >= 10 && r.thd > 15).length;
         let verdict = 'ok', text = 'Son capté correctement sur les 3 fréquences, distorsion normale.';
         if (heard === 0) { verdict = 'fail'; text = 'Aucun son capté : haut-parleurs ou micro muets (vérifier le volume).'; }
         else if (heard < 3) { verdict = 'warn'; text = `Son capté sur ${heard}/3 fréquences seulement.`; }
         if (dist) { verdict = verdict === 'ok' ? 'warn' : verdict; text += ' Distorsion élevée : grésillement possible, à confirmer à l\'écoute.'; }
-        d.loopback = { results, verdict, text, at: new Date().toISOString() };
+        const L = sides.left, R = sides.right, NAME = { left: 'gauche', right: 'droit' };
+        for (const [k, me, other] of [['left', L, R], ['right', R, L]]) {
+          if (me.snr < 10 && other.snr >= 15) { verdict = 'fail'; text += ` Haut-parleur ${NAME[k]} muet.`; }
+          else if (me.snr >= 10 && other.snr >= 10 && other.level - me.level > 12) { if (verdict === 'ok') verdict = 'warn'; text += ` Haut-parleur ${NAME[k]} nettement plus faible (${other.level - me.level} dB).`; }
+          else if (me.snr >= 10 && !d.checks[k]) d.checks[k] = 'ok';            // pré-validé, modifiable à l'écoute
+        }
+        if (heard && verdict !== 'fail') text += ' Le micro capte correctement.';
+        d.loopback = { results, sides, verdict, text, at: new Date().toISOString() };
+        checklist(el.querySelector('#au-ck'), ITEMS, d.checks, () => { evaluate(); ctx.save(); });
         showLoop(); evaluate(); ctx.save();
       } catch (err) { toast(`Analyse impossible : ${err.message}`, 'error'); }
       btn.disabled = false; btn.textContent = 'Relancer l\'analyse';

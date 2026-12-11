@@ -2,7 +2,7 @@
 import { $, $$, esc, api, pill, toast, modal, sleep, cpuWork, fmtNum, pollJob } from './ui.js';
 import {
   TESTS, TEST_BY_ID, STATUS, setPlatform, PLATFORM, DECISIONS, KINDS, testMode, pcName, decisionOf, FORMS, applicable, computeScore, mergeSettings, defaultSettings,
-  evalDevices, evalMemory, evalStorage, evalBattery, evalThermal, evalNetwork, evalActivation, evalPerf, evalSecurity, evalUpdates, presaleItems, isInternal, gpuKind, fmtGHz, fmtCache, fmtDate, fmtMin,
+  evalDevices, evalEvents, evalSurface, evalMemory, evalStorage, evalBattery, evalThermal, evalNetwork, evalActivation, evalPerf, evalSecurity, evalUpdates, presaleItems, isInternal, gpuKind, fmtGHz, fmtCache, fmtDate, fmtMin,
 } from './tests.js';
 import { buildReport, reportFileName } from './report.js';
 import { CHANGELOG } from './changelog.js';
@@ -16,9 +16,13 @@ import touchpad from './modules/touchpad.js';
 import ports from './modules/ports.js';
 import cooling from './modules/cooling.js';
 import cosmetic from './modules/cosmetic.js';
+import stability from './modules/stability.js';
+import gpu from './modules/gpu.js';
 
-const MODULES = { screen, keyboard, audio, microphone, webcam, touchpad, ports, charger, cooling };
+const MODULES = { screen, keyboard, audio, microphone, webcam, touchpad, ports, charger, cooling, stability, gpu };
 const DESCR = {
+  stability: 'Calculs vérifiés sur tous les cœurs et motifs en mémoire pendant 2 à 10 min : un seul résultat faux révèle une machine instable.',
+  gpu: 'Charge 3D de la carte graphique (WebGL), images par seconde, vérification des calculs et de la mémoire vidéo.',
   screen: 'Couleurs plein écran, pixels morts, luminosité, dégradés et contraste.',
   keyboard: 'Chaque touche est détectée physiquement. Repérez les touches défectueuses, les rebonds et le rétroéclairage.',
   touchpad: 'Surface, clics, défilement à deux doigts, zoom et glisser-déposer détectés automatiquement.',
@@ -280,7 +284,13 @@ function setIdentLoading(on) { const p = $('#panel'); if (on && p) p.innerHTML =
 
 // ------------------------------------------------------------------ tests automatiques
 const AUTO = [
-  { id: 'devices', run: async () => evalDevices(await api.get('/api/devices')) },
+  {
+    id: 'devices', run: async () => {
+      const [dv, special, panels] = await Promise.all([api.get('/api/devices'), api.get('/api/special').catch(() => null), api.get('/api/panels').catch(() => null)]);
+      return evalDevices(dv, { special, panels });
+    },
+  },
+  { id: 'events', run: async (d, step) => { step('Lecture des journaux du système (30 jours)…'); return evalEvents(await api.get('/api/events')); } },
   { id: 'storage', run: async () => { const r = await api.get('/api/storage'); return { ...evalStorage(r), details: { raw: r } }; } },
   { id: 'battery', run: async d => { const r = await api.get('/api/battery'); return { ...evalBattery(r, d.formFactor, S.settings), details: { raw: r } }; } },
   { id: 'thermal', run: async () => evalThermal(await api.get('/api/thermal')) },
@@ -296,6 +306,14 @@ const AUTO = [
         q = await pollJob(job, { every: 1000, timeoutS: 240, onTick: (st, s) => step(`Test rapide de la mémoire vive : ${st.stage || '…'} (${s} s)`) });
       } catch (e) { q = { error: e.message }; }
       return evalMemory(m, d.system, q);
+    },
+  },
+  {
+    id: 'surface', solo: true, run: async (d, step) => {
+      step('Lecture de la surface du disque…');
+      const { job } = await api.post('/api/surface?samples=200');
+      const r = await pollJob(job, { every: 1000, timeoutS: 900, onTick: st => step(`Surface du disque : ${st.stage || '…'}`) });
+      return evalSurface(r);
     },
   },
   { id: 'activation', run: async () => evalActivation(await api.get('/api/activation')) },

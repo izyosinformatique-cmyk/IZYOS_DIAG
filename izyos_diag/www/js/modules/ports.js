@@ -1,5 +1,6 @@
 // Test des ports : détection réelle des branchements USB-A / USB-C, sortie vidéo, Ethernet
-import { api, checklist, checklistResult, esc, toast } from '../ui.js';
+import { api, checklist, checklistResult, esc, toast, pollJob } from '../ui.js';
+import { PLATFORM } from '../tests.js';
 
 const VIDEO = [['hdmi', 'HDMI', /HDMI/i], ['dp', 'DisplayPort / USB-C vidéo', /DisplayPort/i], ['vga', 'VGA', /VGA/i], ['dvi', 'DVI', /DVI/i]];
 const ITEMS = [
@@ -38,6 +39,17 @@ export default {
           <div id="eth"></div>
         </div>
       </div>
+      ${PLATFORM !== 'linux' ? `<div class="card">
+        <h4>Vitesse réelle des ports USB</h4>
+        <p class="muted">Avec une <b>clé USB 3</b> de test branchée dans le port à mesurer : écriture puis lecture d'un fichier de 256 Mo, supprimé ensuite. Un port USB 3 lit au-delà de 40 Mo/s, un port USB 2 plafonne vers 35 Mo/s.</p>
+        <div class="row gap wrap">
+          <label class="small">Clé <select id="us-vol"><option value="">Recherche…</option></select></label>
+          <label class="small">Port <select id="us-port"></select></label>
+          <button class="btn" id="us-ref">↻</button>
+          <button class="btn primary" id="us-run">⏱ Mesurer</button>
+        </div>
+        <div id="us-res" class="small"></div>
+      </div>` : ''}
       <div class="card"><h4>Autres connectiques</h4><div id="pt-ck"></div></div>`;
 
     const usbBlock = (key, title) => {
@@ -50,7 +62,37 @@ export default {
         <div class="slots">${p.slots.map((s, i) => `<button class="slot ${s.status} ${active === key && p.slots.findIndex(x => x.status === 'untested') === i ? 'next' : ''}" data-slot="${key}:${i}" title="${esc(s.device)}">
           <span>${ICON[s.status]}</span> Port ${i + 1}<small>${esc(s.device || (active === key && p.slots.findIndex(x => x.status === 'untested') === i ? 'Branchez…' : ''))}</small></button>`).join('') || '<span class="muted small">Aucun port de ce type</span>'}</div></div>`;
     };
+    d.usbSpeed = d.usbSpeed || [];
+    const drawSpeed = () => {
+      const ps = el.querySelector('#us-port'); if (!ps) return;
+      const cur = ps.value;
+      ps.innerHTML = [...d.usba.slots.map((_, i) => `USB-A port ${i + 1}`), ...d.usbc.slots.map((_, i) => `USB-C port ${i + 1}`)].map(x => `<option>${x}</option>`).join('');
+      if (cur) ps.value = cur;
+      el.querySelector('#us-res').innerHTML = d.usbSpeed.length ? `<table class="tbl small"><tr><th>Port</th><th>Écriture</th><th>Lecture</th><th>Vitesse</th></tr>${d.usbSpeed.map(x => `<tr><td>${esc(x.port)}</td><td>${x.writeMBs ?? '—'} Mo/s</td><td>${x.readMBs ?? '—'} Mo/s</td><td class="${x.usb3 ? 'txt-ok' : 'txt-warn'}">${x.usb3 ? 'USB 3' : 'USB 2'}</td></tr>`).join('')}</table>` : '';
+    };
+    const loadVols = async () => {
+      const vs = el.querySelector('#us-vol'); if (!vs) return;
+      try {
+        const r = await api.get('/api/usbvolumes');
+        vs.innerHTML = (r.volumes || []).map(v => `<option value="${esc(v.letter)}">${esc(v.letter)} ${esc(v.label || '')}${v.sizeGB ? ` (${v.sizeGB} Go)` : ''}</option>`).join('') || '<option value="">Aucune clé USB détectée</option>';
+      } catch { vs.innerHTML = '<option value="">Indisponible</option>'; }
+    };
+    const runSpeed = async () => {
+      const vol = el.querySelector('#us-vol').value, port = el.querySelector('#us-port').value;
+      if (!vol) return toast('Branchez une clé USB puis cliquez sur ↻', 'error');
+      const b = el.querySelector('#us-run'); b.disabled = true; b.textContent = 'Mesure…';
+      try {
+        const { job } = await api.post(`/api/usbspeed?target=${encodeURIComponent(vol)}`);
+        const r = await pollJob(job, { every: 1000, timeoutS: 180, onTick: st => (b.textContent = st.stage === 'read' ? 'Lecture…' : 'Écriture…') });
+        if (r.readMBs == null) throw new Error(r.raw || r.error || 'mesure impossible (clé protégée ou pleine ?)');
+        d.usbSpeed = d.usbSpeed.filter(x => x.port !== port).concat({ port, readMBs: r.readMBs, writeMBs: r.writeMBs, usb3: r.readMBs > 40 });
+        drawSpeed(); evaluate(); ctx.save();
+        toast(`${port} : lecture ${r.readMBs} Mo/s (${r.readMBs > 40 ? 'USB 3' : 'USB 2'})`, 'success');
+      } catch (e) { toast(`Mesure USB : ${e.message}`, 'error'); }
+      b.disabled = false; b.textContent = '⏱ Mesurer';
+    };
     const draw = () => {
+      drawSpeed();
       el.querySelector('#usb-a').innerHTML = usbBlock('usba', 'USB-A');
       el.querySelector('#usb-c').innerHTML = usbBlock('usbc', 'USB-C / Thunderbolt');
       el.querySelector('#vid').innerHTML = `<div class="slots">${VIDEO.map(([k, l]) => `<button class="slot ${d.video[k]}" data-vid="${k}"><span>${ICON[d.video[k]]}</span> ${l}</button>`).join('')}</div>
@@ -68,7 +110,8 @@ export default {
       const defects = fails.map(x => ({ text: `${x[0]} défectueux` })).concat(ck.defects);
       if (unt.length) defects.push({ text: `Non testé(s) : ${unt.map(x => x[0]).join(', ')}` });
       const st = fails.length || ck.status === 'fail' ? 'fail' : (unt.length || ck.status === 'warn') ? 'warn' : 'ok';
-      ctx.suggest(st, `${oks.length} port(s) OK · ${fails.length} défectueux · ${unt.length} non testé(s)`, defects);
+      const sp = d.usbSpeed.length ? ` · vitesse : ${d.usbSpeed.map(x => `${x.port} ${x.usb3 ? 'USB 3' : 'USB 2'} (${x.readMBs} Mo/s)`).join(', ')}` : '';
+      ctx.suggest(st, `${oks.length} port(s) OK · ${fails.length} défectueux · ${unt.length} non testé(s)${sp}`, defects);
     };
     const stopPoll = () => { clearInterval(poll); poll = 0; active = null; prevIds = null; prevDisp = null; armed = true; };
     const startPoll = key => {
@@ -145,6 +188,7 @@ export default {
     });
     checklist(el.querySelector('#pt-ck'), ITEMS, d.checks, () => { evaluate(); ctx.save(); });
     draw();
+    if (el.querySelector('#us-run')) { el.querySelector('#us-run').onclick = runSpeed; el.querySelector('#us-ref').onclick = loadVols; loadVols(); }
     return stopPoll;
   },
 };

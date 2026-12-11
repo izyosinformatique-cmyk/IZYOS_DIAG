@@ -14,7 +14,37 @@ La version la plus récente est TOUJOURS la première de la liste.
 import json
 import os
 
-CHANGELOG = [{'version': '2.6.0',
+CHANGELOG = [{'version': '2.7.0-beta.1',
+  'date': '11/12/2026',
+  'type': 'Bêta',
+  'notes': ["Version d'essai (bêta) : diagnostic approfondi.",
+            ['windows',
+             'Historique des pannes sur 30 jours (nouveau test automatique) : écrans bleus, arrêts brutaux, '
+             'erreurs matérielles (WHEA), erreurs disque, plantages du pilote graphique.'],
+            ['linux',
+             'Historique des pannes sur 30 jours (nouveau test automatique) : erreurs matérielles, erreurs '
+             'disque et plantages graphiques relevés dans le journal du noyau.'],
+            'Surface du disque (nouveau test automatique) : lecture de 200 zones réparties sur tout le '
+            'disque, vitesse par zone, zones lentes et zones illisibles (secteurs défectueux). Aucune '
+            'écriture.',
+            'Stabilité processeur + mémoire (nouveau test manuel, 2 à 10 min) : calculs vérifiés sur tous '
+            'les cœurs et motifs en mémoire ; un seul résultat faux signale une machine instable.',
+            "Carte graphique (nouveau test manuel) : charge 3D d'une minute, images par seconde, calculs "
+            'vérifiés, mémoire vidéo écrite puis relue, température.',
+            "Haut-parleurs : l'analyse automatique joue le haut-parleur gauche puis le droit et détecte un "
+            'côté muet ou faible ; elle vérifie aussi le micro.',
+            ['windows',
+             "Ports : mesure de la vitesse réelle d'un port USB avec une clé de test (USB 2 ou USB 3)."],
+            ['mac',
+             "Ports : mesure de la vitesse réelle d'un port USB avec une clé de test (USB 2 ou USB 3)."],
+            ['windows',
+             "Écran : fabricant, référence et date de fabrication de la dalle (EDID) ; lecteur d'empreintes, "
+             'caméra Windows Hello, NFC, lecteur de cartes à puce et modem 4G/5G détectés.'],
+            ['linux',
+             "Écran : fabricant, référence et date de fabrication de la dalle (EDID) ; lecteur d'empreintes, "
+             'lecteur de cartes à puce et modem 4G/5G détectés.'],
+            'Mémoire vive : marque et référence de chaque barrette.']},
+ {'version': '2.6.0',
   'date': '11/12/2026',
   'type': 'Évolution',
   'notes': ["SSD / disque dur : heures d'utilisation, nombre de démarrages, volume écrit (SSD NVMe) et "

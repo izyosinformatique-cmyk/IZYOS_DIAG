@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FILE = ROOT / "izyos_diag" / "changelog.py"
-LABELS = {"correctif": "Correctif", "evolution": "Évolution", "évolution": "Évolution", "majeure": "Majeure"}
+LABELS = {"correctif": "Correctif", "evolution": "Évolution", "évolution": "Évolution", "majeure": "Majeure", "beta": "Bêta"}
 
 
 def note(n):
@@ -32,14 +32,20 @@ def main():
     sys.path.insert(0, str(ROOT))
     from izyos_diag.changelog import CHANGELOG
 
-    major, minor, patch = (int(x) for x in CHANGELOG[0]["version"].split("."))
-    if kind == "correctif":
-        patch += 1
+    cur = CHANGELOG[0]["version"]
+    base, _, beta = cur.partition("-beta.")
+    major, minor, patch = (int(x) for x in base.split("."))
+    if kind == "beta":                           # version d'essai : 2.6.0 -> 2.7.0-beta.1 -> 2.7.0-beta.2
+        ver = f"{base}-beta.{int(beta) + 1}" if beta else f"{major}.{minor + 1}.0-beta.1"
+    elif beta:                                   # sortie de la bêta : 2.7.0-beta.2 -> 2.7.0
+        ver = base
+    elif kind == "correctif":
+        ver = f"{major}.{minor}.{patch + 1}"
     elif kind in ("evolution", "évolution"):
-        minor, patch = minor + 1, 0
+        ver = f"{major}.{minor + 1}.0"
     else:
-        major, minor, patch = major + 1, 0, 0
-    new = {"version": f"{major}.{minor}.{patch}", "date": dt.date.today().strftime("%d/%m/%Y"),
+        ver = f"{major + 1}.0.0"
+    new = {"version": ver, "date": dt.date.today().strftime("%d/%m/%Y"),
            "type": LABELS[kind], "notes": [note(n) for n in sys.argv[2:]]}
     src = FILE.read_text(encoding="utf-8")
     head, rest = src.split("CHANGELOG = [", 1)

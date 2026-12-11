@@ -45,7 +45,7 @@ for w in others:
 assert b'<!DOCTYPE' in get('/') or b'<html' in get('/')
 fails = []
 for r in ['system', 'battery', 'power', 'security', 'storage', 'thermal', 'network', 'devices', 'activation', 'memtest',
-          'usb', 'displays', 'ethernet', 'brightness', 'lhm', 'netup', 'updates', 'diags']:
+          'usb', 'displays', 'ethernet', 'brightness', 'lhm', 'netup', 'updates', 'diags', 'events', 'panels', 'special', 'usbvolumes']:
     t = time.time()
     try:
         j = json.loads(get('/api/' + r))
@@ -64,7 +64,7 @@ def job(path):
     raise RuntimeError('tâche trop longue : ' + path)
 
 
-for name, path in (('cpubench', '/api/cpubench'), ('ramtest', '/api/ramtest?mb=256'), ('bench', '/api/bench/start')):
+for name, path in (('cpubench', '/api/cpubench'), ('ramtest', '/api/ramtest?mb=256'), ('bench', '/api/bench/start'), ('stability', '/api/stability?seconds=30'), ('surface', '/api/surface?samples=30')):
     t = time.time()
     try:
         st = job(path)
@@ -73,6 +73,10 @@ for name, path in (('cpubench', '/api/cpubench'), ('ramtest', '/api/ramtest?mb=2
             assert st['cpuSingle'] > 0 and st['cpuMulti'] >= st['cpuSingle'], st
         if name == 'ramtest':
             assert st['testedMB'] >= 256 and st['errors'] == 0, st
+        if name == 'stability':
+            assert st['ops'] > 0 and not st['cpuErrors'] and not st['ramErrors'], st
+        if name == 'surface':
+            assert st['disks'] and any(d.get('medianMBs') or d.get('error') for d in st['disks']), st
     except Exception as e:
         fails.append(name); print(f'  {name:<10} ERREUR {e}')
 # test de chauffe : 2 s de repos, 10 s de charge, 4 s de refroidissement, mesures reçues en direct

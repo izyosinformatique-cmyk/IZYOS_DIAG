@@ -33,6 +33,11 @@ for line in sys.stdin:
         elif fn == 'Get-JobStatus': r = json.loads(op.open(base + '/api/job?id=' + a.get('Id', '')).read())
         elif fn == 'Get-OsCaption': r = 'Microsoft Windows 11 Professionnel'
         elif fn in ('Stop-Lhm', 'Set-Brightness', 'Start-Lhm'): r = {'ok': True}
+        elif fn == 'Get-EventHistory': r = {'days': 30, 'bsod': 1, 'unexpected': 2, 'wheaFatal': 0, 'wheaCorrected': 0, 'diskErrors': 0, 'ntfs': 0, 'gpuResets': 0, 'appCrashes': 3, 'minidumps': 1, 'error': '',
+                                             'items': [{'kind': 'bsod', 'date': '2026-12-01T10:00:00', 'id': 1001, 'source': 'Microsoft-Windows-WER-SystemErrorReporting', 'text': 'Écran bleu (arrêt critique)'}]}
+        elif fn == 'Get-PanelEdid': r = {'panels': [{'instance': 'DISPLAY\\AUO403D\\1', 'internal': True, 'edid': 'AP///////wAGrz1AAAAAAAwfAAAAIhMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/gBCMTU2SEFOMDIuMQogAAA='}]}
+        elif fn == 'Get-SpecialDevices': r = {'devices': [{'kind': "Lecteur d'empreintes", 'name': 'Synaptics FS7605 Touch Fingerprint Sensor', 'cls': 'Biometric', 'status': 'OK', 'ok': True}]}
+        elif fn == 'Get-RemovableVolumes': r = {'volumes': []}
         else: raise Exception('fonction inconnue : ' + fn)
         print(json.dumps({'ok': True, 'r': r}), flush=True)
         if fn == 'Get-Thermal': print('Cyan|Capteurs (simulés) lus', file=sys.stderr, flush=True)

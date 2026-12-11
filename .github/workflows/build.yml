@@ -176,7 +176,7 @@ jobs:
             gh release upload "v${{ steps.v.outputs.ver }}" publier/* --clobber
           else
             gh release create "v${{ steps.v.outputs.ver }}" publier/* \
-              --title "IZYOS Diagnostic ${{ steps.v.outputs.ver }}" --notes-file notes.md --target "$GITHUB_SHA" --latest
+              --title "IZYOS Diagnostic ${{ steps.v.outputs.ver }}" --notes-file notes.md --target "$GITHUB_SHA" $( [[ "${{ steps.v.outputs.ver }}" == *beta* ]] && echo --prerelease --latest=false || echo --latest )
           fi
 
   release-mac:
@@ -224,5 +224,5 @@ jobs:
             gh release upload "v${{ steps.v.outputs.ver }}" publier/* --clobber
           else
             gh release create "v${{ steps.v.outputs.ver }}" publier/* \
-              --title "IZYOS Diagnostic ${{ steps.v.outputs.ver }}" --notes-file notes.md --target "$GITHUB_SHA" --latest
+              --title "IZYOS Diagnostic ${{ steps.v.outputs.ver }}" --notes-file notes.md --target "$GITHUB_SHA" $( [[ "${{ steps.v.outputs.ver }}" == *beta* ]] && echo --prerelease --latest=false || echo --latest )
           fi

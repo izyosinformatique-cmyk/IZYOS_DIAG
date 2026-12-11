@@ -1173,6 +1173,93 @@ function Get-BenchJobStatus {
 }
 
 
+# ---------------------------------------------------------------- diagnostic approfondi (2.7)
+
+# Historique des pannes : journaux Windows des 30 derniers jours
+function Get-EventHistory {
+    param([int]$Days = 30)
+    $since = (Get-Date).AddDays(-$Days)
+    $o = [ordered]@{ days = $Days; bsod = 0; unexpected = 0; wheaFatal = 0; wheaCorrected = 0; diskErrors = 0; ntfs = 0; gpuResets = 0; appCrashes = 0; minidumps = 0; items = @(); error = '' }
+    $add = { param($kind, $e, $txt) if ($o.items.Count -lt 40) { $o.items += [ordered]@{ kind = $kind; date = $e.TimeCreated.ToString('s'); id = $e.Id; source = S $e.ProviderName; text = $txt } } }
+    try {
+        $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; StartTime = $since; Id = @(41, 1001, 6008, 7, 11, 51, 153, 55, 4101, 1, 17, 18, 19, 47) } -ErrorAction SilentlyContinue)
+        foreach ($e in $ev) {
+            $p = [string]$e.ProviderName
+            if ($e.Id -eq 1001 -and $p -match 'WER-SystemErrorReporting|BugCheck') { $o.bsod++; & $add 'bsod' $e 'Écran bleu (arrêt critique)' }
+            elseif ($e.Id -eq 41 -and $p -match 'Kernel-Power') { $o.unexpected++; & $add 'power' $e 'Redémarrage sans arrêt propre (coupure, plantage ou batterie vide)' }
+            elseif ($e.Id -eq 6008) { }
+            elseif ($p -match 'WHEA') {
+                if ($e.Id -in @(1, 18)) { $o.wheaFatal++; & $add 'whea' $e 'Erreur matérielle fatale (processeur / mémoire / PCIe)' }
+                elseif ($e.Id -in @(17, 19, 47)) { $o.wheaCorrected++; if ($o.wheaCorrected -le 5) { & $add 'whea-c' $e 'Erreur matérielle corrigée (processeur / mémoire / PCIe)' } }
+            }
+            elseif ($p -match '^(disk|stornvme|storahci|iaStorA|iaStorAC|nvme)$' -and $e.Id -in @(7, 11, 51, 153)) { $o.diskErrors++; if ($o.diskErrors -le 5) { & $add 'disk' $e $(if ($e.Id -eq 7) { 'Bloc défectueux sur le disque' } elseif ($e.Id -eq 153) { 'Opération disque relancée (délai dépassé)' } else { 'Erreur de lecture / écriture disque' }) } }
+            elseif ($p -match 'Ntfs' -and $e.Id -eq 55) { $o.ntfs++; & $add 'ntfs' $e 'Structure du système de fichiers corrompue' }
+            elseif ($e.Id -eq 4101 -and $p -match 'Display') { $o.gpuResets++; if ($o.gpuResets -le 3) { & $add 'gpu' $e 'Pilote graphique redémarré (plantage carte graphique)' } }
+        }
+    } catch { $o.error = $_.Exception.Message }
+    try { $o.appCrashes = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $since; Id = 1000 } -ErrorAction SilentlyContinue).Count } catch {}
+    try { $o.minidumps = @(Get-ChildItem -LiteralPath (Join-Path $env:SystemRoot 'Minidump') -Filter '*.dmp' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $since }).Count } catch {}
+    $o.items = @($o.items | Sort-Object { $_.date } -Descending)
+    return $o
+}
+
+# Ecrans : donnees EDID brutes (fabricant, reference de la dalle, date de fabrication, taille), decodees par le moteur
+function Get-PanelEdid {
+    $list = @()
+    $conn = @{}
+    foreach ($c in (Q 'WmiMonitorConnectionParams' 'root\wmi')) { $conn[[string]$c.InstanceName] = [int64]$c.VideoOutputTechnology }
+    foreach ($m in (Q 'WmiMonitorID' 'root\wmi')) {
+        $inst = [string]$m.InstanceName
+        $key = 'HKLM:\SYSTEM\CurrentControlSet\Enum\' + ($inst -replace '_\d+$', '') + '\Device Parameters'
+        $edid = $null; try { $edid = (Get-ItemProperty -LiteralPath $key -Name EDID -ErrorAction Stop).EDID } catch {}
+        $v = $conn[$inst]
+        $internal = ($v -eq 2147483648 -or $v -eq -2147483648 -or $v -eq 6 -or $v -eq 11 -or $v -eq 13)
+        $list += [ordered]@{ instance = $inst; internal = $internal; edid = $(if ($edid) { [Convert]::ToBase64String([byte[]]$edid) } else { '' }) }
+    }
+    return [ordered]@{ panels = $list }
+}
+
+# Equipements particuliers : empreintes, Windows Hello (camera IR), lecteur de cartes a puce, NFC, capteurs
+function Get-SpecialDevices {
+    $out = @()
+    $rules = @(
+        @('Biometric', '', 'Lecteur d''empreintes'),
+        @('SmartCardReader', '', 'Lecteur de cartes à puce'),
+        @('Proximity', '', 'NFC'),
+        @('', '(?i)\bNFC\b', 'NFC'),
+        @('Camera', '(?i)\bIR\b|infrared|infrarouge', 'Caméra infrarouge (Windows Hello)'),
+        @('Image', '(?i)\bIR\b|infrared|infrarouge', 'Caméra infrarouge (Windows Hello)'),
+        @('Sensor', '', 'Capteur'),
+        @('', '(?i)fingerprint|empreinte', 'Lecteur d''empreintes'),
+        @('', '(?i)WWAN|LTE|4G|5G|Mobile Broadband|haut d.bit mobile', 'Modem 4G / 5G'),
+        @('', '(?i)Thunderbolt', 'Contrôleur Thunderbolt')
+    )
+    $devs = @(); try { $devs = @(Get-PnpDevice -PresentOnly -ErrorAction Stop) } catch {}
+    $seen = @{}
+    foreach ($d in $devs) {
+        foreach ($r in $rules) {
+            $clsOk = (-not $r[0]) -or ([string]$d.Class -eq $r[0])
+            $nameOk = (-not $r[1]) -or ("$($d.FriendlyName)" -match $r[1])
+            if ($clsOk -and $nameOk -and ($r[0] -or $r[1])) {
+                $k = "$($r[2])|$($d.InstanceId)"
+                if (-not $seen.ContainsKey($k) -and -not $seen.ContainsKey([string]$d.InstanceId)) {
+                    $seen[$k] = 1; $seen[[string]$d.InstanceId] = 1
+                    $out += [ordered]@{ kind = $r[2]; name = S $d.FriendlyName; cls = S $d.Class; status = S $d.Status; ok = ([string]$d.Status -eq 'OK') }
+                }
+                break
+            }
+        }
+    }
+    return [ordered]@{ devices = $out }
+}
+
+# Volumes amovibles (cle USB de test) : lettre et taille, pour mesurer la vitesse du port
+function Get-RemovableVolumes {
+    $l = @()
+    foreach ($v in (Q 'Win32_LogicalDisk' -Filter 'DriveType=2')) { if ($v.Size) { $l += [ordered]@{ letter = S $v.DeviceID; label = S $v.VolumeName; sizeGB = [math]::Round([double]$v.Size / 1GB, 1); freeGB = [math]::Round([double]$v.FreeSpace / 1GB, 1) } } }
+    return [ordered]@{ volumes = $l }
+}
+
 # ---------------------------------------------------------------- ajouts 2.0 (anciennement dans le routeur)
 
 function Get-EthernetAdapters {
@@ -1202,7 +1289,7 @@ function Get-OsCaption {
 
 # ---------------------------------------------------------------- boucle de requêtes
 
-$allowed = @('Get-PawnIOInfo', 'Test-PawnIO', 'Get-SystemInfo', 'Get-BatteryInfo', 'Get-PowerState', 'Get-SecurityInfo', 'Get-UpdatesInfo', 'Get-StorageHealth',
+$allowed = @('Get-EventHistory', 'Get-PanelEdid', 'Get-SpecialDevices', 'Get-RemovableVolumes', 'Get-PawnIOInfo', 'Test-PawnIO', 'Get-SystemInfo', 'Get-BatteryInfo', 'Get-PowerState', 'Get-SecurityInfo', 'Get-UpdatesInfo', 'Get-StorageHealth',
     'Get-Thermal', 'Get-NetworkInfo', 'Get-DeviceErrors', 'Get-Activation', 'Get-MemTest', 'Get-UsbSnapshot', 'Get-Displays',
     'Get-Brightness', 'Set-Brightness', 'Start-BenchJob', 'Get-LhmStatus', 'Start-Lhm', 'Stop-Lhm', 'Start-LhmInstall',
     'Get-EthernetAdapters', 'Get-JobStatus', 'Get-OsCaption', 'Test-IsAdmin')
