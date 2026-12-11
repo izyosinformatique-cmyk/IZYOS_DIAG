@@ -43,13 +43,13 @@ export default {
         <div class="muted small" id="lv-src"></div>
         <div class="alert info" id="cl-help" hidden>
           <b>${PLATFORM === 'windows' ? 'Windows' : PLATFORM === 'mac' ? 'macOS' : 'Linux'} ne transmet pas la température du processeur sur ce modèle.</b>
-          ${PLATFORM === 'windows' ? 'Les logiciels comme OCCT la lisent avec leur propre pilote : l\'application utilise pour cela le <b>module capteurs</b> (LibreHardwareMonitor, gratuit).' : ''}
+          ${PLATFORM === 'windows' ? 'Les logiciels comme OCCT la lisent avec leur propre pilote : l\'application peut faire de même avec son <b>module capteurs</b> intégré.' : ''}
           <div id="cl-lhm" class="row wrap gap" style="margin-top:8px"></div>
         </div>
         <div class="progress"><div id="cl-bar"></div></div>
         <canvas id="cl-canvas" class="live-chart" height="240"></canvas>
         <div class="kv" id="cl-kv"></div>
-        <p class="muted small">${PLATFORM === 'windows' ? 'Températures lues via Windows, le BIOS du constructeur (Lenovo, HP, Dell), le pilote NVIDIA et, si besoin, le module capteurs (LibreHardwareMonitor), démarré automatiquement quand Windows ne donne pas la température du processeur.' : PLATFORM === 'mac' ? 'Températures lues par powermetrics (droits administrateur) ; sinon, vitesse du processeur autorisée par macOS.' : 'Températures lues dans /sys (hwmon, zones thermiques) et par lm-sensors.'}</p>
+        <p class="muted small">${PLATFORM === 'windows' ? 'Températures lues via Windows, le BIOS du constructeur (Lenovo, HP, Dell), le pilote NVIDIA et, si besoin, le module capteurs intégré (bibliothèque LibreHardwareMonitor + pilote PawnIO).' : PLATFORM === 'mac' ? 'Températures lues par powermetrics (droits administrateur) ; sinon, vitesse du processeur autorisée par macOS.' : 'Températures lues dans /sys (hwmon, zones thermiques) et par lm-sensors.'}</p>
       </div>
       <div class="card"><h4>Validation (écouter et sentir le flux d'air pendant le test)</h4><div id="cl-ck"></div></div>`;
 
@@ -203,35 +203,31 @@ export default {
     const showLhm = (st) => {
       const box = el.querySelector('#cl-lhm');
       if (!box || lhmBusy || !st) return;
-      const key = `${st.installed}|${st.running}|${st.isAdmin}`;
+      const key = `${st.bundled}|${st.opened}|${st.pawnio}|${st.isAdmin}|${st.error}`;
       if (key === lhmKey) return;
       lhmKey = key;
       if (!st.isAdmin) { box.innerHTML = '<span class="muted">Relancez l\'application en acceptant les droits administrateur : le module capteurs en a besoin.</span>'; return; }
-      if (st.running) {
-        box.innerHTML = '<span><i class="spin"></i> Module capteurs démarré, lecture en cours… Si Windows ou LibreHardwareMonitor demande d\'installer le pilote <b>PawnIO</b>, acceptez (une seule fois par PC). Rien après 1 minute ? Le modèle ne transmet pas la température, même aux logiciels spécialisés, ou le pilote a été refusé.</span>';
-        return;
-      }
-      if (st.installed) {
-        box.innerHTML = '<button class="btn primary" id="cl-lhm-go">▶ Démarrer le module capteurs</button><span class="muted small">Il se ferme tout seul avec l\'application.</span>';
-        box.querySelector('#cl-lhm-go').onclick = async () => {
-          lhmBusy = true; box.innerHTML = '<span><i class="spin"></i> Démarrage…</span>';
-          try { const r = await api.post('/api/lhm?action=start'); if (!r.ok) toast(r.error || 'Démarrage impossible', 'error', 6000); }
-          catch (e) { toast(e.message, 'error'); }
-          lhmBusy = false; lhmKey = '';
-        };
-        return;
-      }
-      box.innerHTML = '<button class="btn primary" id="cl-lhm-dl">⬇ Installer le module capteurs</button><span class="muted small">Téléchargement unique (quelques Mo, connexion internet requise), rangé dans le dossier « outils » à côté de l\'application : il servira ensuite sur tous les PC.</span>';
-      box.querySelector('#cl-lhm-dl').onclick = async () => {
-        lhmBusy = true; box.innerHTML = '<span><i class="spin"></i> Téléchargement de LibreHardwareMonitor…</span>';
+      if (!st.bundled) { box.innerHTML = '<span class="muted">Module capteurs absent de cette version de l\'application.</span>'; return; }
+      const run = async (action, wait) => {
+        lhmBusy = true; box.innerHTML = `<span><i class="spin"></i> ${wait}</span>`;
         try {
-          const { job } = await api.post('/api/lhm?action=install');
-          const r = await pollJob(job, { every: 1500, timeoutS: 200 });
-          if (r.ok) toast('Module capteurs installé et démarré.', 'success');
-          else toast(`Module capteurs : ${r.error || 'échec'}. Vous pouvez aussi décompresser LibreHardwareMonitor dans le dossier « outils\\LibreHardwareMonitor ».`, 'error', 9000);
+          const r = await api.post(`/api/lhm?action=${action}`);
+          if (r.ok) toast('Module capteurs actif : lecture des températures en cours.', 'success');
+          else toast(`Module capteurs : ${r.error || 'échec'}`, 'error', 9000);
         } catch (e) { toast(e.message, 'error'); }
         lhmBusy = false; lhmKey = '';
       };
+      if (st.opened && st.pawnio) {
+        box.innerHTML = '<span class="muted">Module capteurs actif avec son pilote. Toujours aucune température processeur : ce modèle ne la transmet pas, même aux logiciels spécialisés.</span>';
+        return;
+      }
+      if (!st.pawnio) {
+        box.innerHTML = `<button class="btn primary" id="cl-lhm-go">🌡️ Activer le module capteurs</button><span class="muted small">Installe le pilote signé <b>PawnIO</b> (celui qu'utilisent LibreHardwareMonitor et les logiciels de diagnostic) pour lire la température du processeur. Rien à télécharger : il est inclus dans l'application.${st.pawnByApp ? '' : ' Il est retiré automatiquement à la fermeture de l\'application.'}</span>`;
+        box.querySelector('#cl-lhm-go').onclick = () => run('install', 'Installation du pilote PawnIO et démarrage du module capteurs…');
+        return;
+      }
+      box.innerHTML = '<button class="btn primary" id="cl-lhm-go">▶ Démarrer le module capteurs</button><span class="muted small">Le pilote PawnIO est déjà installé sur ce PC.</span>';
+      box.querySelector('#cl-lhm-go').onclick = () => run('start', 'Démarrage du module capteurs…');
     };
     const readThermal = async () => {
       if (inFlight) return null;

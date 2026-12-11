@@ -14,7 +14,22 @@ La version la plus récente est TOUJOURS la première de la liste.
 import json
 import os
 
-CHANGELOG = [{'version': '2.4.1',
+CHANGELOG = [{'version': '2.5.0',
+  'date': '11/12/2026',
+  'type': 'Évolution',
+  'notes': ["Résultats : bouton « Aperçu du rapport » pour voir le rapport tel qu'il sera imprimé avant de "
+            'générer le PDF.',
+            'Tests manuels : bouton « Tout OK » sur chaque liste de contrôle (les points déjà marqués Léger '
+            'ou Défaut sont conservés) et « Tous les ports OK » dans le test des connectiques.',
+            ['windows',
+             'Compatibilité Windows 11 : version du TPM et nom du processeur indiqués (ex. « processeur '
+             'Intel Core i7-11850H pris en charge, TPM 2.0 OK »).'],
+            ['windows',
+             'Module capteurs intégré : plus de LibreHardwareMonitor à télécharger ni de fenêtre à part. '
+             'Quand Windows ne donne pas la température du processeur, « Activer le module capteurs » '
+             "installe le pilote signé PawnIO (inclus dans l'application) et lit les températures ; le "
+             'pilote est retiré automatiquement à la fermeture.']]},
+ {'version': '2.4.1',
   'date': '11/12/2026',
   'type': 'Correctif',
   'notes': ["Nouveau logo IZYOS dans l'application (barre du haut, écran de connexion) et sur les rapports "

@@ -39,8 +39,12 @@ jobs:
       - name: Compilation Windows
         if: runner.os == 'Windows'
         shell: cmd
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           pip install -r requirements.txt || exit /b 1
+          python tools\fetch_sensors.py || exit /b 1
+          python tests\sensors_test.py || exit /b 1
           pyinstaller build\izyos_diagnostic.spec --noconfirm --clean --distpath dist\windows --workpath build\_work || exit /b 1
           python tests\api_smoke_test.py "dist\windows\IZYOS Diagnostic.exe" || exit /b 1
           python tests\window_selftest.py "dist\windows\IZYOS Diagnostic.exe" || exit /b 1

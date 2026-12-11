@@ -15,6 +15,8 @@ hidden = ["izyos_diag.engine", "izyos_diag.windows", "izyos_diag.paths", "izyos_
 if sys.platform == "win32":
     datas.append((str(PKG / "collecteur_windows.ps1"), "."))
     datas.append((str(PKG / "assets/icon.ico"), "."))
+    if (PKG / "capteurs").exists():                      # module capteurs (tools/fetch_sensors.py)
+        datas.append((str(PKG / "capteurs"), "capteurs"))
     # fenêtre propre (WebView2 de Windows) : uniquement le moteur d'affichage Edge de pywebview
     hidden += ["webview", "webview.platforms.winforms", "webview.platforms.edgechromium", "clr", "psutil"]
     _v = tuple(int(x) for x in VERSION.split(".")) + (0,)

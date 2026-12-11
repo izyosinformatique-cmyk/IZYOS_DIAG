@@ -335,13 +335,15 @@ export function win11Text(u) {
   const ch = u.win11Checks || [];
   if (!ch.length) return '';
   const find = re => ch.find(c => re.test(c.name)) || {};
-  const tpm = find(/TPM/);
+  const tpm = find(/TPM/), cpu = find(/Processeur/);
+  const cpuName = String(cpu.value || '').replace(/\((R|TM|tm)\)/g, '').replace(/\b(\d+(th|nd|rd|st)) Gen\b/i, '').replace(/\bCPU\b|@.*$|Processor|with Radeon.*$|\s+\d+-Core.*$/gi, '').replace(/\s+/g, ' ').trim();
+  const cpuTxt = cpuName ? `processeur ${cpuName}` : 'processeur';
   const ko = ch.filter(c => c.ok === false).map(c => /TPM/.test(c.name) ? (c.value === 'absent' ? 'TPM absent ou désactivé' : `TPM ${c.value} (2.0 requis)`)
-    : /Processeur/.test(c.name) ? 'processeur non pris en charge' : /UEFI/.test(c.name) ? 'démarrage BIOS Legacy (UEFI requis)' : /moire/.test(c.name) ? `mémoire ${c.value} (4 Go requis)` : c.name);
-  const unknown = ch.filter(c => c.ok == null).map(c => /Processeur/.test(c.name) ? 'processeur à vérifier sur la liste Microsoft' : c.name);
+    : /Processeur/.test(c.name) ? `${cpuTxt} non pris en charge` : /UEFI/.test(c.name) ? 'démarrage BIOS Legacy (UEFI requis)' : /moire/.test(c.name) ? `mémoire ${c.value} (4 Go requis)` : c.name);
+  const unknown = ch.filter(c => c.ok == null).map(c => /Processeur/.test(c.name) ? `${cpuTxt} à vérifier sur la liste Microsoft` : c.name);
   if (ko.length) return `${u.win11 ? 'Windows 11 installé sur un PC non compatible' : 'non compatible Windows 11'} : ${ko.join(', ')}`;
-  const ok = `processeur pris en charge, TPM ${tpm.value || '2.0'} OK`;
-  if (unknown.length) return `compatibilité Windows 11 à confirmer (${unknown.join(', ')}) · TPM ${tpm.ok ? 'OK' : '?'}`;
+  const ok = `${cpuTxt} pris en charge, TPM ${tpm.value || '2.0'} OK`;
+  if (unknown.length) return `compatibilité Windows 11 à confirmer (${unknown.join(', ')}) · TPM ${tpm.ok ? (tpm.value || '2.0') + ' OK' : '?'}`;
   return `compatible Windows 11 (${ok})`;
 }
 

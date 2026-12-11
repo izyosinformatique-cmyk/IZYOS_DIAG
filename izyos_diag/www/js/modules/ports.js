@@ -23,6 +23,7 @@ export default {
     let poll = 0, active = null, prevIds = null, prevDisp = null, armed = true;
 
     el.innerHTML = `
+      <div class="ck-all"><button class="btn ghost small" id="pt-allok" title="Met « OK » sur tous les ports pas encore testés (USB, vidéo, Ethernet) ; ceux marqués défectueux ou absents sont conservés">✓ Tous les ports OK</button></div>
       <div class="grid2">
         <div class="card">
           <h4>Ports USB</h4>
@@ -124,6 +125,12 @@ export default {
     };
 
     el.addEventListener('click', e => {
+      if (e.target.closest('#pt-allok')) {
+        for (const k of ['usba', 'usbc']) d[k].slots.forEach(sl => { if (sl.status === 'untested') sl.status = 'ok'; });
+        for (const [k] of VIDEO) if (d.video[k] === 'untested') d.video[k] = 'ok';
+        if (d.ethernet.status === 'untested') d.ethernet.status = 'ok';
+        draw(); evaluate(); ctx.save(); return;
+      }
       const det = e.target.closest('[data-detect]');
       if (det) { if (active === det.dataset.detect) { stopPoll(); draw(); } else startPoll(det.dataset.detect); return; }
       const sl = e.target.closest('[data-slot]');

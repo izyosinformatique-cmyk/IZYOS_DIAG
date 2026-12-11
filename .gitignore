@@ -8,3 +8,4 @@ build/version_info.txt
 donnees/
 config.json
 outils/
+izyos_diag/capteurs/

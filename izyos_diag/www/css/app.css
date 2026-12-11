@@ -368,3 +368,7 @@ input.pw { -webkit-text-security: disc; text-security: disc; }
 .kb-super { margin-top: 8px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .btn.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
 .live-chart { width: 100%; height: 240px; display: block; margin-top: 10px; }
+.ck-all { display: flex; justify-content: flex-end; margin: -4px 0 6px; }
+.btn.small { padding: 5px 12px; font-size: .82rem; }
+.modal.wide { width: min(980px, 94vw); max-width: none; }
+.report-preview { width: 100%; height: 68vh; border: 1px solid #dde5ee; border-radius: 10px; background: #fff; }

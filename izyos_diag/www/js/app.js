@@ -690,6 +690,7 @@ function renderResults(p) {
     ${d.kind !== 'repair' ? presaleCard(d) : ''}
     <div class="card"><h4>Observations générales</h4><textarea id="rs-notes" rows="3" placeholder="Travaux réalisés, pièces remplacées, remarques pour la vente…">${esc(d.notes || '')}</textarea></div>
     <div class="card actions-card">
+      <button class="btn" id="rs-preview">👁 Aperçu du rapport</button>
       <button class="btn-launch small" id="rs-pdf">📄 GÉNÉRER LE RAPPORT PDF</button>
       ${d.report ? `<button class="btn" id="rs-open">Ouvrir le dernier rapport</button>` : ''}
       <button class="btn ghost" id="rs-folder">📁 Dossier des rapports</button>
@@ -710,6 +711,7 @@ function renderResults(p) {
     save(); ps.outerHTML = presaleCard(d); renderResults(p);
   };
   p.querySelector('#rs-pdf').onclick = () => generateReport();
+  p.querySelector('#rs-preview').onclick = () => previewReport(d);
   if (S.pdfBusy === d.id) pdfButton('Génération du PDF…');
   const pr = p.querySelector('#rs-print');
   if (pr) pr.onclick = () => {
@@ -734,6 +736,18 @@ function presaleCard(d) {
       <td class="nowrap"><button class="ck ok ${st[x.key] === 'done' ? 'on' : ''}" data-ps="${x.key}" data-v="done">✓ Fait</button><button class="ck na ${st[x.key] === 'na' ? 'on' : ''}" data-ps="${x.key}" data-v="na">N/A</button></td></tr>`).join('')}</table></div>`;
 }
 function pdfButton(txt) { const b = $('#rs-pdf'); if (!b) return; b.disabled = !!txt; b.innerHTML = txt ? `<i class="spin"></i> ${esc(txt)}` : '📄 GÉNÉRER LE RAPPORT PDF'; }
+/** Aperçu du rapport tel qu'il sera imprimé, sans rien enregistrer */
+async function previewReport(diag) {
+  const html = buildReport(diag, S.settings, S.prev, appVersion())
+    .replaceAll('__WWW__/', `${location.origin}/`).replaceAll('__DATA__/', `${location.origin}/data/`);
+  const shown = modal({ title: 'Aperçu du rapport', html: '<iframe class="report-preview" title="Aperçu du rapport"></iframe><p class="muted small">Rien n\'est enregistré : fermez pour corriger le diagnostic, ou générez le PDF.</p>',
+    buttons: [{ label: 'Fermer', value: false, cls: 'ghost' }, { label: '📄 Générer le PDF', value: true }] });
+  const box = document.querySelector('.modal-wrap:last-child .modal');
+  if (box) box.classList.add('wide');
+  const fr = document.querySelector('.report-preview');
+  if (fr) fr.srcdoc = html;
+  if (await shown) generateReport(diag);
+}
 async function generateReport(diag = S.diag, prev = S.prev) {
   if (S.pdfBusy) return;
   S.pdfBusy = diag.id; pdfButton('Génération du PDF…');

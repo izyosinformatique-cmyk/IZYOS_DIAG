@@ -19,6 +19,7 @@ PLATFORM = os.environ.get('IZYOS_PLATFORM') or ('windows' if sys.platform == 'wi
 RES = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
 WWW = os.path.join(RES, 'www')
 COLLECTOR_PS1 = os.path.join(RES, 'collecteur_windows.ps1')
+SENSORS_DIR = os.path.join(RES, 'capteurs')            # LibreHardwareMonitorLib + installateur PawnIO (Windows)
 
 
 def _exe_dir():

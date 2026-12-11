@@ -5,7 +5,7 @@
   une réponse JSON par ligne sur la sortie standard {"ok": true, "r": ...}. Journal sur la sortie d'erreur.
   Fonctions de mesure reprises de la version 1.7.3 (server.ps1), éprouvées sur le parc de l'atelier.
 #>
-param([string]$ToolsDir = '')
+param([string]$ToolsDir = '', [string]$SensorsDir = '')
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
@@ -508,108 +508,105 @@ function Get-StorageHealth {
 
 $script:ThermCache = @{ checked = $false; zoneClass = $null; lhmNs = $null; lhmWeb = $false; lhmAt = [datetime]::MinValue; fanClass = $false; maxMHz = $null; gz = $null; gzBad = @{}; lom = $null; lomBad = $false; lenLogged = $false; lhmTried = $false; hp = $false; dell = $false; nvsmi = $null; nvAt = $null; nvLine = $null; cpuRaw = $null }
 
-# ---- Module capteurs : LibreHardwareMonitor (lit la temperature CPU comme OCCT / HWiNFO, par son propre pilote)
-# Range a cote du dossier app (dossier « outils ») : il n'est pas efface lors des mises a jour de l'application.
-$script:ToolsDir = $ToolsDir
-$script:LhmDir = Join-Path $script:ToolsDir 'LibreHardwareMonitor'
-$script:LhmPid = $null; $script:LhmStartedAt = $null
+# ---- Module capteurs integre (2.5) : bibliotheque LibreHardwareMonitor chargee dans ce collecteur, sans fenetre ni serveur web.
+# Pour la temperature du processeur, elle a besoin du pilote signe PawnIO (pawnio.eu) : installe a la demande du technicien,
+# puis desinstalle a la fermeture de l'application s'il n'etait pas deja present sur le PC.
+$script:SensorsDir = $SensorsDir
+$script:LhmDll = $(if ($SensorsDir) { Join-Path $SensorsDir 'lhm\LibreHardwareMonitorLib.dll' } else { '' })
+$script:PawnSetup = $(if ($SensorsDir) { Join-Path $SensorsDir 'PawnIO_setup.exe' } else { '' })
+$script:Lhm = $null; $script:LhmError = ''; $script:LhmAt = [datetime]::MinValue
+# marqueur : PawnIO installe par l'application (retire a la fermeture, ou a la fermeture suivante apres un arret brutal)
+$script:PawnMark = Join-Path $env:ProgramData 'IzyosDiag\pawnio-installe-par-izyos.txt'
+$script:PawnByApp = (Test-Path -LiteralPath $script:PawnMark)
 # seuils publies comme temperatures (TjMax, critique, alerte) : ignores
 $script:NotTempRx = '(?i)distance|tj ?max|critical|warning|limit'
 
-$script:LhmExe = $null; $script:LhmLookAt = [datetime]::MinValue
-function Find-LhmExe {
-    if ($script:LhmExe -and (Test-Path -LiteralPath $script:LhmExe)) { return $script:LhmExe }
-    if (((Get-Date) - $script:LhmLookAt).TotalSeconds -lt 20) { return $null }
-    $script:LhmLookAt = Get-Date; $script:LhmExe = $null
-    if (-not (Test-Path -LiteralPath $script:LhmDir)) { return $null }
-    $f = @(Get-ChildItem -LiteralPath $script:LhmDir -Recurse -Filter 'LibreHardwareMonitor.exe' -ErrorAction SilentlyContinue)[0]
-    # la version « .NET 10 » exige un runtime rarement installe : seule la version .NET Framework (integre a Windows) est retenue
-    if ($f -and -not (Test-Path -LiteralPath (Join-Path $f.DirectoryName 'LibreHardwareMonitor.runtimeconfig.json'))) { $script:LhmExe = $f.FullName }
-    return $script:LhmExe
+function Test-PawnIO {
+    try { return [bool](Get-Service -Name 'PawnIO' -ErrorAction Stop) } catch {}
+    return (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'PawnIO\PawnIOLib.dll'))
+}
+function Open-Sensors {
+    if ($script:Lhm) { return $true }
+    if (-not $script:LhmDll -or -not (Test-Path -LiteralPath $script:LhmDll)) { $script:LhmError = 'module capteurs absent de cette version'; return $false }
+    try {
+        # LoadFrom : les dependances (HidSharp, DiskInfoToolkit...) sont cherchees dans le meme dossier
+        [void][Reflection.Assembly]::LoadFrom($script:LhmDll)
+        $c = New-Object LibreHardwareMonitor.Hardware.Computer
+        $c.IsCpuEnabled = $true; $c.IsGpuEnabled = $true; $c.IsMotherboardEnabled = $true; $c.IsControllerEnabled = $true
+        $c.IsMemoryEnabled = $false; $c.IsStorageEnabled = $false; $c.IsNetworkEnabled = $false; $c.IsBatteryEnabled = $false
+        $c.Open()
+        $script:Lhm = $c; $script:LhmError = ''
+        Write-Step "Module capteurs ouvert (pilote PawnIO : $(if (Test-PawnIO) { 'present' } else { 'absent' }))." 'Green'
+        return $true
+    } catch {
+        $script:LhmError = $_.Exception.Message
+        Write-Step "Module capteurs : $($script:LhmError)" 'Yellow'
+        return $false
+    }
+}
+function Close-Sensors {
+    if ($script:Lhm) { try { $script:Lhm.Close() } catch {}; $script:Lhm = $null }
+}
+function Read-Sensors($out) {
+    if (-not $script:Lhm) { return }
+    $n = 0
+    foreach ($hw in $script:Lhm.Hardware) {
+        try { $hw.Update() } catch {}
+        $all = @($hw) + @($hw.SubHardware)
+        foreach ($h in $all) {
+            if ($h -ne $hw) { try { $h.Update() } catch {} }
+            foreach ($sn in $h.Sensors) {
+                $v = $sn.Value
+                if ($null -eq $v) { continue }
+                $t = [string]$sn.SensorType
+                if ($t -eq 'Temperature' -and $v -gt 0 -and $v -lt 130 -and (S $sn.Name) -notmatch $script:NotTempRx) {
+                    $out.sensors += [ordered]@{ name = S $sn.Name; parent = S $hw.Name; celsius = [math]::Round([double]$v, 1) }; $n++
+                } elseif ($t -eq 'Fan' -and $v -ge 0) {
+                    $out.fans += [ordered]@{ name = S $sn.Name; rpm = [math]::Round([double]$v) }
+                }
+            }
+        }
+    }
+    if ($n) { $out.source += 'module capteurs' }
 }
 function Get-LhmStatus {
-    $exe = Find-LhmExe
-    $run = @(Get-Process -Name 'LibreHardwareMonitor' -ErrorAction SilentlyContinue).Count -gt 0
-    return [ordered]@{ installed = [bool]$exe; running = $run; startedByApp = [bool]$script:LhmPid; dir = $script:LhmDir; isAdmin = (Test-IsAdmin) }
+    return [ordered]@{ bundled = [bool]($script:LhmDll -and (Test-Path -LiteralPath $script:LhmDll)); opened = [bool]$script:Lhm; pawnio = (Test-PawnIO)
+        pawnByApp = $script:PawnByApp; canInstall = [bool]($script:PawnSetup -and (Test-Path -LiteralPath $script:PawnSetup)); error = $script:LhmError; isAdmin = (Test-IsAdmin)
+        # compatibilite avec l'interface 2.4
+        installed = [bool]($script:LhmDll -and (Test-Path -LiteralPath $script:LhmDll)); running = [bool]$script:Lhm }
 }
 function Start-Lhm {
-    $exe = Find-LhmExe
-    if (-not $exe) { return [ordered]@{ ok = $false; error = 'Module capteurs non installe' } }
     if (-not (Test-IsAdmin)) { return [ordered]@{ ok = $false; error = 'Droits administrateur necessaires : relancez l''application et acceptez la demande de Windows' } }
-    if (@(Get-Process -Name 'LibreHardwareMonitor' -ErrorAction SilentlyContinue).Count -gt 0) { return [ordered]@{ ok = $true; already = $true } }
-    # reglages : demarrage reduit dans la zone de notification + serveur web local (lecture par l'application)
-    $cfgF = Join-Path (Split-Path $exe -Parent) 'LibreHardwareMonitor.config'
-    if (-not (Test-Path -LiteralPath $cfgF)) {
-        $xml = '<?xml version="1.0" encoding="utf-8"?><configuration><appSettings>' +
-            '<add key="startMinMenuItem" value="true" /><add key="minTrayMenuItem" value="true" /><add key="minCloseMenuItem" value="true" />' +
-            '<add key="runWebServerMenuItem" value="true" /><add key="listenerPort" value="8085" /></appSettings></configuration>'
-        try { [IO.File]::WriteAllText($cfgF, $xml, (New-Object Text.UTF8Encoding($false))) } catch {}
+    Close-Sensors
+    $ok = Open-Sensors
+    $script:ThermCache.lhmAt = [datetime]::MinValue
+    return [ordered]@{ ok = $ok; error = $script:LhmError; pawnio = (Test-PawnIO) }
+}
+# Installation du pilote PawnIO (silencieuse, a la demande du technicien) puis ouverture du module capteurs
+function Start-LhmInstall {
+    if (-not (Test-IsAdmin)) { return [ordered]@{ done = $true; ok = $false; error = 'Droits administrateur necessaires' } }
+    if (-not (Test-PawnIO)) {
+        if (-not ($script:PawnSetup -and (Test-Path -LiteralPath $script:PawnSetup))) { return [ordered]@{ done = $true; ok = $false; error = 'Installateur PawnIO absent de cette version' } }
+        Write-Step 'Installation du pilote PawnIO (capteurs de temperature)...'
+        $p = Start-Process -FilePath $script:PawnSetup -ArgumentList @('-install', '-silent') -WindowStyle Hidden -PassThru -Wait
+        if (-not (Test-PawnIO)) { return [ordered]@{ done = $true; ok = $false; error = "Installation du pilote PawnIO refusee ou impossible (code $($p.ExitCode))" } }
+        $script:PawnByApp = $true
+        try { New-Item -ItemType Directory -Force -Path (Split-Path $script:PawnMark) | Out-Null; Set-Content -LiteralPath $script:PawnMark -Value (Get-Date -Format s) } catch {}
+        Write-Step 'Pilote PawnIO installe (il sera retire a la fermeture de l''application).' 'Green'
     }
-    try {
-        Get-ChildItem -LiteralPath (Split-Path $exe -Parent) -Recurse -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue
-        $p = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe -Parent) -WindowStyle Minimized -PassThru -ErrorAction Stop
-        $script:LhmPid = $p.Id; $script:LhmStartedAt = Get-Date
-        $script:ThermCache.lhmAt = [datetime]::MinValue
-        Write-Step 'Module capteurs (LibreHardwareMonitor) demarre.' 'Green'
-        return [ordered]@{ ok = $true }
-    } catch {
-        Write-Step "Module capteurs : demarrage impossible ($($_.Exception.Message))" 'Yellow'
-        return [ordered]@{ ok = $false; error = $_.Exception.Message }
-    }
+    $r = Start-Lhm
+    return [ordered]@{ done = $true; ok = [bool]$r.ok; error = $r.error; pawnio = (Test-PawnIO) }
 }
 function Stop-Lhm {
-    if ($script:LhmPid) { try { Stop-Process -Id $script:LhmPid -Force -ErrorAction SilentlyContinue } catch {}; $script:LhmPid = $null }
-}
-# Telechargement unique de LibreHardwareMonitor (derniere version officielle, GitHub) en tache de fond
-function Start-LhmInstall {
-    if (-not (Test-Path -LiteralPath $script:ToolsDir)) { New-Item -ItemType Directory -Path $script:ToolsDir -Force | Out-Null }
-    $log = Join-Path $script:ToolsDir 'installation-capteurs.log'
-    $zip = Join-Path $env:TEMP ("izyos_lhm_{0}.zip" -f [guid]::NewGuid().ToString('N'))
-    $qLog = $log -replace "'", "''"; $qZip = $zip -replace "'", "''"; $qDir = $script:LhmDir -replace "'", "''"
-    $script:LhmLookAt = [datetime]::MinValue
-    $code = @"
-`$ErrorActionPreference = 'Stop'
-try {
-  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-  `$rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/LibreHardwareMonitor/LibreHardwareMonitor/releases/latest' -Headers @{ 'User-Agent' = 'IZYOS-Diagnostic' } -UseBasicParsing
-  `$zips = @(`$rel.assets | Where-Object { `$_.name -like '*.zip' })
-  `$a = @(`$zips | Where-Object { `$_.name -eq 'LibreHardwareMonitor.zip' })[0]
-  if (-not `$a) { `$a = @(`$zips | Where-Object { `$_.name -match 'net4|framework' })[0] }
-  if (-not `$a) { `$a = @(`$zips | Where-Object { `$_.name -notmatch 'net[\W_]*\d' })[0] }
-  if (-not `$a) { throw 'aucun fichier zip dans la derniere version' }
-  ('Version ' + `$rel.tag_name + ' : ' + `$a.name) | Out-File -LiteralPath '$qLog' -Encoding utf8
-  Invoke-WebRequest -Uri `$a.browser_download_url -OutFile '$qZip' -UseBasicParsing -Headers @{ 'User-Agent' = 'IZYOS-Diagnostic' }
-  Get-Process -Name 'LibreHardwareMonitor' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-  Start-Sleep -Seconds 1
-  if (Test-Path -LiteralPath '$qDir') { Remove-Item -LiteralPath '$qDir' -Recurse -Force }
-  Expand-Archive -LiteralPath '$qZip' -DestinationPath '$qDir' -Force
-  Get-ChildItem -LiteralPath '$qDir' -Recurse | Unblock-File
-  Remove-Item -LiteralPath '$qZip' -Force
-  'OK' | Out-File -LiteralPath '$qLog' -Append -Encoding utf8
-} catch { ('ERREUR : ' + `$_.Exception.Message) | Out-File -LiteralPath '$qLog' -Append -Encoding utf8; exit 1 }
-"@
-    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
-    $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $enc) -WindowStyle Hidden -PassThru
-    $id = [guid]::NewGuid().ToString('N')
-    $script:Jobs[$id] = @{ type = 'lhm'; proc = $p; log = $log; started = Get-Date }
-    Write-Step 'Telechargement du module capteurs (LibreHardwareMonitor)...'
-    return [ordered]@{ job = $id }
-}
-function Get-LhmJobStatus($J) {
-    $done = $J.proc.HasExited
-    if (-not $done -and ((Get-Date) - $J.started).TotalSeconds -gt 180) { try { $J.proc.Kill() } catch {}; $done = $true }
-    if (-not $done) { return [ordered]@{ done = $false } }
-    $txt = ''; try { $txt = [IO.File]::ReadAllText($J.log) } catch {}
-    $script:LhmLookAt = [datetime]::MinValue
-    if (Find-LhmExe) {
-        $st = Start-Lhm
-        return [ordered]@{ done = $true; ok = [bool]$st.ok; error = $st.error }
+    Close-Sensors
+    if ($script:PawnByApp -and $script:PawnSetup -and (Test-Path -LiteralPath $script:PawnSetup)) {
+        try { Start-Process -FilePath $script:PawnSetup -ArgumentList @('-uninstall', '-silent') -WindowStyle Hidden -Wait } catch {}
+        $script:PawnByApp = $false
+        Remove-Item -LiteralPath $script:PawnMark -Force -ErrorAction SilentlyContinue
+        Write-Step 'Pilote PawnIO retire du PC.'
     }
-    $err = (($txt -split "`n") | Where-Object { $_ -like 'ERREUR*' } | Select-Object -Last 1)
-    if (-not $err) { $err = 'Telechargement impossible (pas d''acces internet ?)' }
-    Write-Step "Module capteurs : $err" 'Yellow'
-    return [ordered]@{ done = $true; ok = $false; error = ([string]$err).Trim() }
 }
+function Get-LhmJobStatus($J) { return [ordered]@{ done = $true; ok = $false; error = 'obsolete' } }
 
 function Get-Thermal {
     $c0 = $script:ThermCache
@@ -633,7 +630,7 @@ function Get-Thermal {
         if ($c0.zoneClass) { $found += "zones ACPI ($($c0.zoneClass))" }
         if ($c0.gz) { $found += 'Lenovo GameZone' }
         if ($c0.lom) { $found += 'Lenovo (methodes etendues)' }
-        if (Find-LhmExe) { $found += 'module capteurs present' }
+        if ($script:LhmDll -and (Test-Path -LiteralPath $script:LhmDll)) { $found += 'module capteurs integre' }
         if ($c0.hp) { $found += 'HP BIOS' }
         if ($c0.dell) { $found += 'Dell' }
         if ($c0.nvsmi) { $found += 'NVIDIA' }
@@ -732,7 +729,7 @@ function Get-Thermal {
     & $lap 'nvidia'
     # LibreHardwareMonitor : presence reverifiee au plus toutes les 30 s (il peut etre lance en cours de route)
     $hmRun = $false
-    $lhmEvery = $(if ($script:LhmStartedAt -and ((Get-Date) - $script:LhmStartedAt).TotalSeconds -lt 120) { 3 } else { 30 })
+    $lhmEvery = 30
     if ($c0.lhmNs -or $c0.lhmWeb -or ((Get-Date) - $c0.lhmAt).TotalSeconds -gt $lhmEvery) {
         $c0.lhmAt = Get-Date
         # recherche couteuse : seulement si LibreHardwareMonitor / OpenHardwareMonitor tourne
@@ -800,11 +797,15 @@ function Get-Thermal {
     }
     if ($c0.maxMHz -and $null -ne $out.cpuPerf) { $out.cpuMHz = [math]::Round($c0.maxMHz * $out.cpuPerf / 100) }
     & $lap 'cpu'; $out.ms = $ms
-    # pas de temperature processeur : demarrage automatique du module capteurs s'il est present (une fois)
-    $cpuT = ($out.zones.Count -gt 0) -or (@($out.sensors | Where-Object { $_.name -notmatch 'gpu|nvidia|geforce|radeon|rtx|gtx' -and "$($_.parent)" -notmatch 'gpu|nvidia|geforce|radeon' }).Count -gt 0)
-    if (-not $cpuT -and -not $c0.lhmTried -and (Test-IsAdmin)) {
-        $c0.lhmTried = $true
-        if (Find-LhmExe) { [void](Start-Lhm) }
+    # module capteurs integre : lu s'il est ouvert ; ouvert automatiquement (une fois) quand Windows ne donne pas la
+    # temperature du processeur et que le pilote PawnIO est deja present (sinon : bouton dans le test de ventilation)
+    $isCpu = { param($x) "$($x.name) $($x.parent)" -notmatch '(?i)gpu|nvidia|geforce|radeon|rtx|gtx|quadro|arc' }
+    $cpuT = ($out.zones.Count -gt 0) -or (@($out.sensors | Where-Object { & $isCpu $_ }).Count -gt 0)
+    if (-not $cpuT -and -not $c0.lhmTried -and (Test-IsAdmin) -and (Test-PawnIO)) { $c0.lhmTried = $true; [void](Open-Sensors) }
+    if ($script:Lhm) {
+        $before = $out.sensors.Count
+        Read-Sensors $out
+        $cpuT = $cpuT -or (@($out.sensors | Select-Object -Skip $before | Where-Object { & $isCpu $_ }).Count -gt 0)
     }
     $out.cpuTemp = $cpuT
     $out.lhm = Get-LhmStatus
@@ -1093,7 +1094,7 @@ function Get-OsCaption {
 
 # ---------------------------------------------------------------- boucle de requêtes
 
-$allowed = @('Get-SystemInfo', 'Get-BatteryInfo', 'Get-PowerState', 'Get-SecurityInfo', 'Get-UpdatesInfo', 'Get-StorageHealth',
+$allowed = @('Test-PawnIO', 'Get-SystemInfo', 'Get-BatteryInfo', 'Get-PowerState', 'Get-SecurityInfo', 'Get-UpdatesInfo', 'Get-StorageHealth',
     'Get-Thermal', 'Get-NetworkInfo', 'Get-DeviceErrors', 'Get-Activation', 'Get-MemTest', 'Get-UsbSnapshot', 'Get-Displays',
     'Get-Brightness', 'Set-Brightness', 'Start-BenchJob', 'Get-LhmStatus', 'Start-Lhm', 'Stop-Lhm', 'Start-LhmInstall',
     'Get-EthernetAdapters', 'Get-JobStatus', 'Get-OsCaption', 'Test-IsAdmin')
@@ -1119,4 +1120,4 @@ while ($true) {
     [Console]::Out.WriteLine($resp.Replace("`r", '').Replace("`n", ' '))
     [Console]::Out.Flush()
 }
-Stop-Lhm
+Close-Sensors

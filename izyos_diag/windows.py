@@ -22,7 +22,7 @@ CREATE_NO_WINDOW = 0x08000000
 
 FAST = {'Get-Thermal', 'Get-PowerState', 'Get-Brightness', 'Set-Brightness', 'Get-LhmStatus',
         'Start-Lhm', 'Stop-Lhm', 'Start-LhmInstall', 'Get-UsbSnapshot', 'Get-Displays', 'Get-EthernetAdapters',
-        'Start-BenchJob', 'Get-JobStatus', 'Test-IsAdmin'}
+        'Start-BenchJob', 'Get-JobStatus', 'Test-IsAdmin', 'Test-PawnIO'}
 
 
 def powershell_exe():
@@ -42,7 +42,7 @@ class Worker:
 
     def start(self):
         cmd = [powershell_exe(), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-               '-File', paths.COLLECTOR_PS1, '-ToolsDir', paths.TOOLS_DIR]
+               '-File', paths.COLLECTOR_PS1, '-ToolsDir', paths.TOOLS_DIR, '-SensorsDir', paths.SENSORS_DIR]
         if os.environ.get('IZYOS_COLLECTOR_CMD'):                # tests hors Windows : collecteur simulé
             cmd = os.environ['IZYOS_COLLECTOR_CMD'].split('|')
         kw = {'creationflags': CREATE_NO_WINDOW} if sys.platform == 'win32' else {}
@@ -129,7 +129,7 @@ class Collector:
 
     def stop(self):
         try:
-            self.fast.call('Stop-Lhm', timeout=10)
+            self.fast.call('Stop-Lhm', timeout=60)        # retire le pilote PawnIO s'il a été installé par l'application
         except Exception:
             pass
         for w in [self.fast] + self.slow:

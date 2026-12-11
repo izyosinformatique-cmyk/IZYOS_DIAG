@@ -80,12 +80,19 @@ export function modal({ title, html, buttons = [{ label: 'Fermer', value: null }
 export function checklist(container, items, state, onChange) {
   const LBL = { ok: '✓ OK', warn: '⚠ Léger', fail: '✗ Défaut', na: 'N/A' };
   container.classList.add('checklist');
-  container.innerHTML = items.map(it => `
+  const canAll = items.filter(it => (it.opts || ['ok']).includes('ok')).length >= 2;
+  container.innerHTML = (canAll ? `<div class="ck-all"><button class="btn ghost small" data-all="ok" title="Met « OK » sur tous les points pas encore notés ; ceux déjà marqués Léger ou Défaut sont conservés">✓ Tout OK</button></div>` : '') + items.map(it => `
     <div class="ck-row" data-key="${esc(it.key)}">
       <div class="ck-label">${esc(it.label)}${it.hint ? `<small>${esc(it.hint)}</small>` : ''}</div>
       <div class="ck-opts">${(it.opts || ['ok', 'warn', 'fail']).map(o => `<button class="ck ${o} ${state[it.key] === o ? 'on' : ''}" data-v="${o}">${LBL[o]}</button>`).join('')}</div>
     </div>`).join('');
   container.onclick = e => {
+    if (e.target.closest('[data-all]')) {
+      for (const it of items) if (!state[it.key] && (it.opts || ['ok']).includes('ok')) state[it.key] = 'ok';
+      $$('.ck-row', container).forEach(row => $$('button.ck', row).forEach(x => x.classList.toggle('on', x.dataset.v === state[row.dataset.key])));
+      onChange && onChange(state);
+      return;
+    }
     const b = e.target.closest('button.ck'); if (!b) return;
     const key = b.closest('.ck-row').dataset.key;
     state[key] = state[key] === b.dataset.v ? undefined : b.dataset.v;
