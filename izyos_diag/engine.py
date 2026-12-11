@@ -1288,6 +1288,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/ping':
                 return self.j({'ok': True, 'version': VERSION, 'date': DATE})
             if path == '/api/session':
+                STATE['ui_config'] = True                    # interface chargée (écran de connexion affiché)
                 return self.j({'authenticated': self.authed()})
             if path == '/api/login':
                 try:
