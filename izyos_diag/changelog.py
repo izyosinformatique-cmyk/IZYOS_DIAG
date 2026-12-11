@@ -14,7 +14,20 @@ La version la plus récente est TOUJOURS la première de la liste.
 import json
 import os
 
-CHANGELOG = [{'version': '2.2.3',
+CHANGELOG = [{'version': '2.3.0',
+  'date': '11/12/2026',
+  'type': 'Évolution',
+  'notes': [['windows',
+             'Windows & mises à jour : la compatibilité Windows 11 est toujours indiquée, avec la raison '
+             '(TPM absent, processeur non pris en charge, démarrage Legacy…) ou « processeur pris en charge, '
+             'TPM 2.0 OK ».'],
+            'Pavé tactile : un geste impossible à tester (pincement, défilement horizontal à la souris…) '
+            'peut être marqué « non testable » (2e clic sur sa pastille) et ne compte plus ; bouton « Mode '
+            "souris » pour les écarter d'un coup.",
+            ['windows',
+             "Chargeur & charge : sur les PC qui n'indiquent pas la puissance de charge (HP…), elle est "
+             "estimée d'après la batterie qui se remplit (≈ X W, après une trentaine de secondes)."]]},
+ {'version': '2.2.3',
   'date': '11/12/2026',
   'type': 'Correctif',
   'notes': [['windows',

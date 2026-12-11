@@ -59,7 +59,7 @@ export default {
       const on = p.powerOnline;
       q('#ch-src').innerHTML = on ? '<span class="txt-ok">🔌 Secteur</span>' : '<span class="txt-warn">🔋 Batterie</span>';
       q('#ch-pct').textContent = p.percent != null ? `${p.percent} %${p.charging ? ' ⚡' : ''}` : '—';
-      q('#ch-in').textContent = on ? (p.chargeRateW > 0 ? `${fmtNum(p.chargeRateW, 1)} W` : (p.percent >= 95 ? 'batterie pleine' : '0 W')) : '—';
+      q('#ch-in').textContent = on ? (p.chargeRateW > 0 ? `${p.chargeRateEstimated ? '≈ ' : ''}${fmtNum(p.chargeRateW, 1)} W${p.chargeRateEstimated ? ' (estimé)' : ''}` : (p.percent >= 95 ? 'batterie pleine' : p.charging || p.remainingMWh ? 'mesure en cours…' : '0 W')) : '—';
       q('#ch-out').textContent = !on && p.dischargeRateW > 0 ? `${fmtNum(p.dischargeRateW, 1)} W` : '—';
       d.lastPct = p.percent;
       let changed = false;

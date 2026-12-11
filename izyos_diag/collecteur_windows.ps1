@@ -443,8 +443,8 @@ try { `$s = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearche
         }
     } catch { $o.pendingError = $_.Exception.Message }
     finally { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } }
-    # compatibilite Windows 11 (utile pour les PC encore sous Windows 10)
-    if (-not $o.win11) {
+    # compatibilite Windows 11 : verifiee sur tous les PC (sous Windows 10 comme deja sous Windows 11)
+    if ($true) {
         $checks = @()
         $tpm = ''; try { $t = @(Get-CimInstance -Namespace 'root\cimv2\security\microsofttpm' -ClassName Win32_Tpm -ErrorAction Stop)[0]; if ($t) { $tpm = (S $t.SpecVersion).Split(',')[0].Trim() } } catch {}
         $checks += [ordered]@{ name = 'TPM 2.0'; ok = ($tpm -like '2*'); value = $(if ($tpm) { $tpm } else { 'absent' }) }
@@ -453,9 +453,13 @@ try { `$s = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearche
         $ram = [math]::Round([double]$cs.TotalPhysicalMemory / 1GB)
         $checks += [ordered]@{ name = 'Memoire >= 4 Go'; ok = ($ram -ge 4); value = "$ram Go" }
         $cpu = S (@(Q 'Win32_Processor')[0]).Name; $cpuOk = $null
+        # liste Microsoft simplifiee : Intel Core 8e generation et plus, Ryzen 3000 et plus (Ryzen 2000 : selon modele)
         if ($cpu -match 'i[3579]-(\d{4,5})') { $g = $Matches[1]; $gen = $(if ($g.Length -eq 5) { [int]$g.Substring(0, 2) } else { [int]$g.Substring(0, 1) }); $cpuOk = ($gen -ge 8) }
-        elseif ($cpu -match 'Core\(TM\) Ultra|Core Ultra') { $cpuOk = $true }
-        elseif ($cpu -match 'Ryzen\s+\d\s+(?:PRO\s+)?(\d)\d{3}') { $cpuOk = ([int]$Matches[1] -ge 3) }
+        elseif ($cpu -match 'i[3579]\s*-?\s*\d{3}[A-Z]*\b') { $cpuOk = $false }
+        elseif ($cpu -match 'Core\(TM\) Ultra|Core Ultra|Core\(TM\) [357] \d{3}|Core [357] \d{3}') { $cpuOk = $true }
+        elseif ($cpu -match 'Core\(TM\)2|Core 2|Pentium\(R\) (?:CPU|Dual)|Celeron\(R\) CPU|Atom|Athlon\(tm\) II|Phenom|\bA[4-9]-\d|\bA1[02]-\d|\bE[12]-\d') { $cpuOk = $false }
+        elseif ($cpu -match 'Ryzen\s+\d\s+(?:PRO\s+)?(\d)\d{3}') { $cpuOk = $(if ([int]$Matches[1] -ge 3) { $true } elseif ([int]$Matches[1] -eq 1) { $false } else { $null }) }
+        elseif ($cpu -match 'Ryzen\s+(?:AI\s+)?\d\s+(?:PRO\s+)?\d{2,3}\b|Ryzen AI') { $cpuOk = $true }
         $checks += [ordered]@{ name = 'Processeur pris en charge'; ok = $cpuOk; value = $cpu }
         $o.win11Checks = $checks
         $o.win11Ready = -not ($checks | Where-Object { $_.ok -eq $false })

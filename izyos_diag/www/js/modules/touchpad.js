@@ -24,8 +24,8 @@ export default {
         <p class="muted">Utilisez <b>uniquement le pavé tactile</b> dans la zone ci-dessous : balayez toute la surface, cliquez (gauche, droit, double), faites défiler à deux doigts, pincez pour zoomer et glissez avec clic maintenu.</p>
         <div class="tp-zone" id="tp"><canvas id="tp-c"></canvas><div class="tp-hint">Zone de test du pavé tactile</div></div>
         <div class="chips" id="tp-g"></div>
-        <p class="muted small">Un geste non détecté mais qui fonctionne ailleurs (ex. zoom dans une photo) ? Cliquez sur sa pastille pour le valider à la main.${PLATFORM === 'linux' ? ' <b>Sous Linux (X11 : Mint, Ubuntu en session Xorg…), le pincement n\'est pas transmis aux pages web</b> : testez le zoom dans le visionneur d\'images, puis cliquez sur « Zoom (pincer) ».' : ''}</p>
-        <button class="btn ghost" id="tp-reset">↺ Réinitialiser</button>
+        <p class="muted small">Un geste non détecté mais qui fonctionne ailleurs (ex. zoom dans une photo) ? Cliquez sur sa pastille pour le valider à la main ; un 2e clic le marque « non testable » (il ne compte plus). Test à la souris (PC fixe, pavé absent) : « Mode souris » écarte le pincement et le défilement horizontal.${PLATFORM === 'linux' ? ' <b>Sous Linux (X11 : Mint, Ubuntu en session Xorg…), le pincement n\'est pas transmis aux pages web</b> : testez le zoom dans le visionneur d\'images, puis cliquez sur « Zoom (pincer) ».' : ''}</p>
+        <div class="row wrap gap"><button class="btn ghost" id="tp-reset">↺ Réinitialiser</button><button class="btn ghost" id="tp-mouse">🖱️ Mode souris</button></div>
       </div>
       <div class="card"><h4>Validation</h4><div id="tp-ck"></div></div>`;
     const zone = el.querySelector('#tp'), cv = el.querySelector('#tp-c'), g = cv.getContext('2d');
@@ -42,17 +42,19 @@ export default {
     };
     const chips = () => {
       const cov = Math.round((d.cells.length / (GX * GY)) * 100);
-      el.querySelector('#tp-g').innerHTML = GESTURES.map(([k, l]) => `<span class="chip click ${d.gestures[k] ? 'ok' : ''}" data-g="${k}" title="Cliquer pour valider / annuler à la main">${d.gestures[k] ? '✓' : '○'} ${l}${k === 'move' ? ` (${cov} %)` : ''}${d.gestures[k] === 'manual' ? ' (manuel)' : ''}</span>`).join('');
+      el.querySelector('#tp-g').innerHTML = GESTURES.map(([k, l]) => { const v = d.gestures[k]; return `<span class="chip click ${v === 'na' ? 'na' : v ? 'ok' : ''}" data-g="${k}" title="Clic : valider à la main → non testable → annuler"${v === 'na' ? ' style="opacity:.55;text-decoration:line-through"' : ''}>${v === 'na' ? '–' : v ? '✓' : '○'} ${l}${k === 'move' ? ` (${cov} %)` : ''}${v === 'manual' ? ' (manuel)' : v === 'na' ? ' (non testable)' : ''}</span>`; }).join('');
     };
-    const mark = k => { if (!d.gestures[k]) { d.gestures[k] = true; chips(); evaluate(); ctx.save(); } };
+    const mark = k => { if (!d.gestures[k] || d.gestures[k] === 'na') { d.gestures[k] = true; chips(); evaluate(); ctx.save(); } };
     const evaluate = () => {
       const r = checklistResult(ITEMS, d.checks);
+      const na = GESTURES.filter(([k]) => d.gestures[k] === 'na').length;
+      const done = GESTURES.filter(([k]) => d.gestures[k] && d.gestures[k] !== 'na').length;
       const miss = REQUIRED.filter(k => !d.gestures[k]);
       const defects = [...r.defects];
       if (!Object.keys(d.gestures).length && !r.status) return;
       let st = r.status === 'fail' ? 'fail' : miss.length ? 'warn' : (r.status || 'ok');
       if (miss.length) defects.push({ text: `Gestes non validés : ${miss.map(k => GESTURES.find(x => x[0] === k)[1]).join(', ')}` });
-      ctx.suggest(st, `${Object.keys(d.gestures).length}/${GESTURES.length} gestes détectés · couverture ${Math.round((d.cells.length / (GX * GY)) * 100)} %`, defects);
+      ctx.suggest(st, `${done}/${GESTURES.length - na} gestes détectés${na ? ` (${na} non testable${na > 1 ? 's' : ''})` : ''} · couverture ${Math.round((d.cells.length / (GX * GY)) * 100)} %`, defects);
     };
     zone.addEventListener('pointermove', e => {
       const rc = zone.getBoundingClientRect();
@@ -79,10 +81,11 @@ export default {
     el.querySelector('#tp-g').onclick = e => {
       const c = e.target.closest('[data-g]'); if (!c || c.dataset.g === 'move') return;
       const k = c.dataset.g;
-      if (d.gestures[k]) delete d.gestures[k]; else d.gestures[k] = 'manual';
+      if (!d.gestures[k]) d.gestures[k] = 'manual'; else if (d.gestures[k] !== 'na') d.gestures[k] = 'na'; else delete d.gestures[k];
       chips(); evaluate(); ctx.save();
     };
     el.querySelector('#tp-reset').onclick = () => { d.cells = []; d.gestures = {}; resize(); chips(); ctx.save(); };
+    el.querySelector('#tp-mouse').onclick = () => { for (const k of ['zoom', 'hscroll']) if (!d.gestures[k] || d.gestures[k] === 'manual') d.gestures[k] = 'na'; chips(); evaluate(); ctx.save(); };
     checklist(el.querySelector('#tp-ck'), ITEMS, d.checks, () => { evaluate(); ctx.save(); });
     const ro = new ResizeObserver(resize); ro.observe(zone);
     chips();

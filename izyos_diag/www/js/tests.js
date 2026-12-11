@@ -320,8 +320,23 @@ export function evalUpdates(u) {
   else if (u.pending === 0) parts.push('aucune mise à jour en attente');
   if (u.lastUpdate) parts.push(`dernière mise à jour ${fmtD(u.lastUpdate)}`);
   if (u.biosDate) parts.push(`BIOS ${u.biosVersion} du ${fmtD(u.biosDate)}${u.biosAgeYears >= 4 ? ' (ancien : vérifier une mise à jour)' : ''}`);
-  if (!u.win11 && u.win11Ready != null) parts.push(u.win11Ready ? 'compatible Windows 11' : 'non compatible Windows 11');
-  return { status: st, summary: parts.join(' · '), defects, measures: u };
+  parts.push(win11Text(u));
+  return { status: st, summary: parts.filter(Boolean).join(' · '), defects, measures: u };
+}
+
+/** Compatibilité Windows 11 toujours affichée, avec ce qui la permet ou l'empêche */
+export function win11Text(u) {
+  const ch = u.win11Checks || [];
+  if (!ch.length) return '';
+  const find = re => ch.find(c => re.test(c.name)) || {};
+  const tpm = find(/TPM/);
+  const ko = ch.filter(c => c.ok === false).map(c => /TPM/.test(c.name) ? (c.value === 'absent' ? 'TPM absent ou désactivé' : `TPM ${c.value} (2.0 requis)`)
+    : /Processeur/.test(c.name) ? 'processeur non pris en charge' : /UEFI/.test(c.name) ? 'démarrage BIOS Legacy (UEFI requis)' : /moire/.test(c.name) ? `mémoire ${c.value} (4 Go requis)` : c.name);
+  const unknown = ch.filter(c => c.ok == null).map(c => /Processeur/.test(c.name) ? 'processeur à vérifier sur la liste Microsoft' : c.name);
+  if (ko.length) return `${u.win11 ? 'Windows 11 installé sur un PC non compatible' : 'non compatible Windows 11'} : ${ko.join(', ')}`;
+  const ok = `processeur pris en charge, TPM ${tpm.value || '2.0'} OK`;
+  if (unknown.length) return `compatibilité Windows 11 à confirmer (${unknown.join(', ')}) · TPM ${tpm.ok ? 'OK' : '?'}`;
+  return `compatible Windows 11 (${ok})`;
 }
 
 /** Type de puce graphique : intégrée au processeur ou dédiée (puce sur portable, carte sur PC fixe) */

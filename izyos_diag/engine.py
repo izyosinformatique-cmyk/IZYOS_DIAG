@@ -1358,7 +1358,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
     def stream_power(self):
-        reader = (lambda: WIN.call('Get-PowerState')) if IS_WIN else power_state
+        reader = read_power
         self.sse_open()
         last, last_at = None, 0
         try:
@@ -1380,7 +1380,9 @@ class Handler(BaseHTTPRequestHandler):
     def api_windows(self, path, method, q):
         """Routes de mesure Windows : collecteur PowerShell. Les autres routes sont communes."""
         from . import windows
-        simple = {'/api/system': 'Get-SystemInfo', '/api/battery': 'Get-BatteryInfo', '/api/power': 'Get-PowerState',
+        if path == '/api/power':
+            return self.j(read_power())
+        simple = {'/api/system': 'Get-SystemInfo', '/api/battery': 'Get-BatteryInfo',
                   '/api/security': 'Get-SecurityInfo', '/api/updates': 'Get-UpdatesInfo', '/api/storage': 'Get-StorageHealth',
                   '/api/thermal': 'Get-Thermal', '/api/network': 'Get-NetworkInfo', '/api/devices': 'Get-DeviceErrors',
                   '/api/activation': 'Get-Activation', '/api/memtest': 'Get-MemTest', '/api/usb': 'Get-UsbSnapshot',
@@ -1476,7 +1478,7 @@ class Handler(BaseHTTPRequestHandler):
             simple = {'/api/system': system_info, '/api/battery': battery_info, '/api/storage': storage_health, '/api/thermal': thermal,
                       '/api/network': network, '/api/devices': devices, '/api/activation': activation, '/api/memtest': memtest,
                       '/api/usb': usb_snapshot, '/api/displays': displays, '/api/ethernet': ethernet}
-        simple.update({'/api/power': power_state, '/api/security': security_info, '/api/updates': updates_info,
+        simple.update({'/api/power': read_power, '/api/security': security_info, '/api/updates': updates_info,
                        '/api/netup': lambda: {'up': isdir_timeout(DATA_DIR, 3)},
                        '/api/lhm': lambda: {'installed': False, 'running': False, 'startedByApp': False, 'isAdmin': IS_ROOT, 'na': True}})
         if path in simple and not common_only:
@@ -1606,6 +1608,33 @@ class Handler(BaseHTTPRequestHandler):
 
 # ------------------------------------------------------------------ 1.7 : chargeur, BIOS & verrouillages, mises à jour
 
+POWER_HIST = []
+
+
+def with_charge_estimate(p):
+    """Certains PC (HP notamment) ne donnent pas la puissance de charge (0 W) : on l'estime d'après la capacité restante
+    qui augmente (moyenne glissante sur 2 minutes, disponible après ~30 s de charge)."""
+    if not isinstance(p, dict):
+        return p
+    now = time.time()
+    if not p.get('powerOnline') or not p.get('remainingMWh'):
+        POWER_HIST.clear()
+        return p
+    POWER_HIST.append((now, float(p['remainingMWh'])))
+    while POWER_HIST and now - POWER_HIST[0][0] > 120:
+        POWER_HIST.pop(0)
+    if not (p.get('chargeRateW') or 0) > 0 and len(POWER_HIST) >= 2:
+        (t0, c0), (t1, c1) = POWER_HIST[0], POWER_HIST[-1]
+        if t1 - t0 >= 30 and c1 > c0:
+            p['chargeRateW'] = round((c1 - c0) / ((t1 - t0) / 3600) / 1000, 1)
+            p['chargeRateEstimated'] = True
+    return p
+
+
+def read_power():
+    return with_charge_estimate(WIN.call('Get-PowerState') if IS_WIN else power_state())
+
+
 def start_job(kind, fn):
     """Tâche de fond du moteur, suivie par /api/job."""
     jid = kind + uuid.uuid4().hex[:10]
@@ -1658,9 +1687,9 @@ def cooling_start(seconds):
     if old and old.state == 'running':
         old.stop()
     if IS_WIN:
-        rt, rp = (lambda: WIN.call('Get-Thermal')), (lambda: WIN.call('Get-PowerState'))
+        rt, rp = (lambda: WIN.call('Get-Thermal')), read_power
     else:
-        rt, rp = (mac_thermal if IS_MAC else thermal), power_state
+        rt, rp = (mac_thermal if IS_MAC else thermal), read_power
     seconds = max(10, min(900, seconds))
     c = labo.Cooling(rt, rp, log, charge_s=seconds, rest_s=int(os.environ.get('IZYOS_COOL_REST', 15)),
                      cool_s=int(os.environ.get('IZYOS_COOL_AFTER', 30))).start()
