@@ -521,6 +521,13 @@ $script:PawnByApp = (Test-Path -LiteralPath $script:PawnMark)
 # seuils publies comme temperatures (TjMax, critique, alerte) : ignores
 $script:NotTempRx = '(?i)distance|tj ?max|critical|warning|limit'
 
+function Get-PawnIOInfo {
+    $svc = $null; try { $g = Get-Service -Name 'PawnIO' -ErrorAction Stop; $svc = "$($g.Status) / $($g.StartType)" } catch {}
+    $uninst = @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
+        ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } | Where-Object { "$($_.DisplayName)" -match 'PawnIO' } | ForEach-Object { "$($_.DisplayName) $($_.DisplayVersion)" })
+    $files = @(Get-ChildItem -LiteralPath (Join-Path $env:ProgramFiles 'PawnIO') -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+    return [ordered]@{ service = $svc; uninstall = $uninst; files = $files; marker = (Test-Path -LiteralPath $script:PawnMark) }
+}
 function Test-PawnIO {
     try { return [bool](Get-Service -Name 'PawnIO' -ErrorAction Stop) } catch {}
     return (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'PawnIO\PawnIOLib.dll'))
@@ -600,10 +607,11 @@ function Start-LhmInstall {
 function Stop-Lhm {
     Close-Sensors
     if ($script:PawnByApp -and $script:PawnSetup -and (Test-Path -LiteralPath $script:PawnSetup)) {
-        try { Start-Process -FilePath $script:PawnSetup -ArgumentList @('-uninstall', '-silent') -WindowStyle Hidden -Wait } catch {}
+        $code = $null
+        try { $u = Start-Process -FilePath $script:PawnSetup -ArgumentList @('-uninstall', '-silent') -WindowStyle Hidden -Wait -PassThru; $code = $u.ExitCode } catch {}
         $script:PawnByApp = $false
         Remove-Item -LiteralPath $script:PawnMark -Force -ErrorAction SilentlyContinue
-        Write-Step 'Pilote PawnIO retire du PC.'
+        Write-Step "Pilote PawnIO retire du PC (code $code)."
     }
 }
 function Get-LhmJobStatus($J) { return [ordered]@{ done = $true; ok = $false; error = 'obsolete' } }
@@ -1094,7 +1102,7 @@ function Get-OsCaption {
 
 # ---------------------------------------------------------------- boucle de requêtes
 
-$allowed = @('Test-PawnIO', 'Get-SystemInfo', 'Get-BatteryInfo', 'Get-PowerState', 'Get-SecurityInfo', 'Get-UpdatesInfo', 'Get-StorageHealth',
+$allowed = @('Get-PawnIOInfo', 'Test-PawnIO', 'Get-SystemInfo', 'Get-BatteryInfo', 'Get-PowerState', 'Get-SecurityInfo', 'Get-UpdatesInfo', 'Get-StorageHealth',
     'Get-Thermal', 'Get-NetworkInfo', 'Get-DeviceErrors', 'Get-Activation', 'Get-MemTest', 'Get-UsbSnapshot', 'Get-Displays',
     'Get-Brightness', 'Set-Brightness', 'Start-BenchJob', 'Get-LhmStatus', 'Start-Lhm', 'Stop-Lhm', 'Start-LhmInstall',
     'Get-EthernetAdapters', 'Get-JobStatus', 'Get-OsCaption', 'Test-IsAdmin')

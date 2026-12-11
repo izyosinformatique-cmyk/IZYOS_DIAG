@@ -14,9 +14,9 @@ r = c.call('Start-LhmInstall'); print('activation', r)
 if not r.get('ok'):
     fails.append('activation : ' + str(r.get('error')))
 t = c.call('Get-Thermal'); print('températures', json.dumps({k: t.get(k) for k in ('sensors', 'fans', 'source', 'cpuTemp')}, ensure_ascii=False)[:600])
-print('PawnIO présent :', c.call('Test-PawnIO'))
+print('PawnIO présent :', c.call('Test-PawnIO'), c.call('Get-PawnIOInfo'))
 c.call('Stop-Lhm', timeout=90)
-after = c.call('Test-PawnIO'); print('PawnIO après fermeture :', after)
+after = c.call('Test-PawnIO'); print('PawnIO après fermeture :', after, c.call('Get-PawnIOInfo'))
 if after:
     fails.append('PawnIO non retiré')
 c.stop()
