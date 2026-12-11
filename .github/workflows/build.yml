@@ -143,10 +143,10 @@ jobs:
           lines = [f"**{v['type']}** · {v['date']}", ""]
           lines += [f"- {n}" if isinstance(n, str) else f"- *{names[n[0]]}* : {n[1]}" for n in v["notes"]]
           lines += ["", "### Téléchargements",
-                    "- **Windows** : `IZYOS-Diagnostic-Windows.exe`",
-                    "- **Mac Apple Silicon (M1 à M4)** : `IZYOS-Diagnostic-macOS-AppleSilicon.dmg`",
-                    "- **Mac Intel** : `IZYOS-Diagnostic-macOS-Intel.dmg`",
-                    "- **Linux** : `IZYOS-Diagnostic-Linux.AppImage`"]
+                    f"- **Windows** : `IZYOS-Diagnostic-{v['version']}-Windows.exe`",
+                    f"- **Mac Apple Silicon (M1 à M4)** : `IZYOS-Diagnostic-{v['version']}-macOS-AppleSilicon.dmg`",
+                    f"- **Mac Intel** : `IZYOS-Diagnostic-{v['version']}-macOS-Intel.dmg`",
+                    f"- **Linux** : `IZYOS-Diagnostic-{v['version']}-Linux.AppImage`"]
           open("notes.md", "w", encoding="utf-8").write("\n".join(lines))
           PY
       - uses: actions/download-artifact@v4
@@ -157,10 +157,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p publier
-          f=$(find artefacts -name "*.exe" | head -1);      [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-Windows.exe
-          f=$(find artefacts -path "*arm64*" -name "*.dmg" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-macOS-AppleSilicon.dmg
-          f=$(find artefacts -path "*intel*" -name "*.dmg" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-macOS-Intel.dmg
-          f=$(find artefacts -name "*.AppImage" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-Linux.AppImage
+          f=$(find artefacts -name "*.exe" | head -1);      [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-${{ steps.v.outputs.ver }}-Windows.exe
+          f=$(find artefacts -path "*arm64*" -name "*.dmg" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-${{ steps.v.outputs.ver }}-macOS-AppleSilicon.dmg
+          f=$(find artefacts -path "*intel*" -name "*.dmg" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-${{ steps.v.outputs.ver }}-macOS-Intel.dmg
+          f=$(find artefacts -name "*.AppImage" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-${{ steps.v.outputs.ver }}-Linux.AppImage
           ls -la publier
           [ -n "$(ls publier)" ] || { echo "Aucun exécutable compilé"; exit 1; }
           if gh release view "v${{ steps.v.outputs.ver }}" >/dev/null 2>&1; then
@@ -191,10 +191,10 @@ jobs:
           lines = [f"**{v['type']}** · {v['date']}", ""]
           lines += [f"- {n}" if isinstance(n, str) else f"- *{names[n[0]]}* : {n[1]}" for n in v["notes"]]
           lines += ["", "### Téléchargements",
-                    "- **Windows** : `IZYOS-Diagnostic-Windows.exe`",
-                    "- **Mac Apple Silicon (M1 à M4)** : `IZYOS-Diagnostic-macOS-AppleSilicon.dmg`",
-                    "- **Mac Intel** : `IZYOS-Diagnostic-macOS-Intel.dmg`",
-                    "- **Linux** : `IZYOS-Diagnostic-Linux.AppImage`"]
+                    f"- **Windows** : `IZYOS-Diagnostic-{v['version']}-Windows.exe`",
+                    f"- **Mac Apple Silicon (M1 à M4)** : `IZYOS-Diagnostic-{v['version']}-macOS-AppleSilicon.dmg`",
+                    f"- **Mac Intel** : `IZYOS-Diagnostic-{v['version']}-macOS-Intel.dmg`",
+                    f"- **Linux** : `IZYOS-Diagnostic-{v['version']}-Linux.AppImage`"]
           open("notes.md", "w", encoding="utf-8").write("\n".join(lines))
           PY
       - uses: actions/download-artifact@v4
@@ -205,10 +205,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p publier
-          f=$(find artefacts -name "*.exe" | head -1);      [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-Windows.exe
-          f=$(find artefacts -path "*arm64*" -name "*.dmg" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-macOS-AppleSilicon.dmg
-          f=$(find artefacts -path "*intel*" -name "*.dmg" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-macOS-Intel.dmg
-          f=$(find artefacts -name "*.AppImage" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-Linux.AppImage
+          f=$(find artefacts -name "*.exe" | head -1);      [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-${{ steps.v.outputs.ver }}-Windows.exe
+          f=$(find artefacts -path "*arm64*" -name "*.dmg" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-${{ steps.v.outputs.ver }}-macOS-AppleSilicon.dmg
+          f=$(find artefacts -path "*intel*" -name "*.dmg" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-${{ steps.v.outputs.ver }}-macOS-Intel.dmg
+          f=$(find artefacts -name "*.AppImage" | head -1); [ -n "$f" ] && cp "$f" publier/IZYOS-Diagnostic-${{ steps.v.outputs.ver }}-Linux.AppImage
           ls -la publier
           [ -n "$(ls publier)" ] || { echo "Aucun exécutable compilé"; exit 1; }
           if gh release view "v${{ steps.v.outputs.ver }}" >/dev/null 2>&1; then

@@ -14,7 +14,20 @@ La version la plus récente est TOUJOURS la première de la liste.
 import json
 import os
 
-CHANGELOG = [{'version': '2.2.0',
+CHANGELOG = [{'version': '2.2.1',
+  'date': '11/12/2026',
+  'type': 'Correctif',
+  'notes': [['windows',
+             'Le fichier téléchargé porte son numéro de version (ex. IZYOS-Diagnostic-2.2.1-Windows.exe) : '
+             'plus de confusion entre deux versions posées au même endroit. Il peut être renommé sans '
+             'conséquence.'],
+            ['mac',
+             'Le fichier téléchargé porte son numéro de version (ex. IZYOS-Diagnostic-2.2.1-macOS-Intel.dmg) '
+             ': plus de confusion entre deux versions.'],
+            ['linux',
+             'Le fichier téléchargé porte son numéro de version (ex. IZYOS-Diagnostic-2.2.1-Linux.AppImage) '
+             ': plus de confusion entre deux versions posées au même endroit.']]},
+ {'version': '2.2.0',
   'date': '11/12/2026',
   'type': 'Évolution',
   'notes': [['windows',

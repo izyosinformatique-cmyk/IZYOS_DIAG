@@ -8,18 +8,19 @@ Un exécutable portable par système, sans rien installer sur le poste testé, l
 
 | Système | Fichier | Lancement |
 |---|---|---|
-| Windows 10 / 11 | `IZYOS-Diagnostic-Windows.exe` | double-clic, accepter la demande d'administrateur |
-| Mac Apple Silicon (M1 à M4) | `IZYOS-Diagnostic-macOS-AppleSilicon.dmg` | ouvrir le .dmg, copier l'app ; 1re fois : clic droit › Ouvrir |
-| Mac Intel | `IZYOS-Diagnostic-macOS-Intel.dmg` | idem |
-| Linux (x86_64) | `IZYOS-Diagnostic-Linux.AppImage` | rendre exécutable, double-clic |
+| Windows 10 / 11 | `IZYOS-Diagnostic-x.y.z-Windows.exe` | double-clic, accepter la demande d'administrateur |
+| Mac Apple Silicon (M1 à M4) | `IZYOS-Diagnostic-x.y.z-macOS-AppleSilicon.dmg` | ouvrir le .dmg, copier l'app ; 1re fois : clic droit › Ouvrir |
+| Mac Intel | `IZYOS-Diagnostic-x.y.z-macOS-Intel.dmg` | idem |
+| Linux (x86_64) | `IZYOS-Diagnostic-x.y.z-Linux.AppImage` | rendre exécutable, double-clic |
 
-Chaque application ne contient et n'affiche que ce qui concerne son système.
+Chaque application ne contient et n'affiche que ce qui concerne son système. Le nom du fichier indique sa version
+(x.y.z) ; il peut être renommé sans conséquence.
 
 ## Dossiers à côté de l'exécutable (repris des versions 1.x)
 
 ```
 IZYOS-Diagnostic/
-  IZYOS-Diagnostic-Windows.exe   (ou l'app Mac / l'AppImage)
+  IZYOS-Diagnostic-x.y.z-Windows.exe   (ou l'app Mac / l'AppImage)
   config.json      chemin des données par système (dataDir, dataDirMac, dataDirLinux)
   donnees/         diagnostics/, photos/, reports/, reparations-clients/, tests-diag/, settings.json, auth.json
   outils/          module capteurs LibreHardwareMonitor (Windows), téléchargé au besoin
