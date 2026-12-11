@@ -14,7 +14,15 @@ La version la plus récente est TOUJOURS la première de la liste.
 import json
 import os
 
-CHANGELOG = [{'version': '2.5.0',
+CHANGELOG = [{'version': '2.5.1',
+  'date': '11/12/2026',
+  'type': 'Correctif',
+  'notes': [['windows',
+             "Rapport PDF : quand Edge passe la main à un autre de ses processus, l'application attend le "
+             'fichier au lieu de relancer une deuxième génération inutile.'],
+            "Chargeur & charge : sur secteur sans charge en cours, l'application indique « ne charge pas "
+            "(batterie à X %) » au lieu d'une mesure en attente."]},
+ {'version': '2.5.0',
   'date': '11/12/2026',
   'type': 'Évolution',
   'notes': ["Résultats : bouton « Aperçu du rapport » pour voir le rapport tel qu'il sera imprimé avant de "

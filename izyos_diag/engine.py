@@ -816,6 +816,7 @@ def start_report(q, html):
 def pdf_attempt(j):
     """Navigateur invisible avec un profil neuf (un profil partagé peut bloquer les générations suivantes)."""
     j['attempt'] += 1
+    j['exited_at'] = None
     j['last'] = -1
     j['attempt_at'] = time.time()
     j['prof'] = os.path.join(j['tmpdir'], 'profil-pdf-' + uuid.uuid4().hex[:8])
@@ -864,7 +865,9 @@ def pdf_status(j):
             except Exception: pass
         return {'done': True, 'ok': True, 'pdf': j['url'], 'path': j['final'], 'seconds': round(el), 'attempt': j['attempt']}
     j['last'] = size
-    if (exited and size <= 0) or time.time() - j['attempt_at'] > 60:
+    if exited and size <= 0 and not j.get('exited_at'):
+        j['exited_at'] = time.time()          # Edge confie parfois l'impression à un autre processus : on laisse 15 s au fichier
+    if (exited and size <= 0 and time.time() - j['exited_at'] > 15) or time.time() - j['attempt_at'] > 60:
         code = j['proc'].returncode if exited and j['proc'] else 'délai dépassé'
         log(f"PDF : tentative {j['attempt']} sans résultat ({code}).", 'yellow')
         pdf_stop(j)
