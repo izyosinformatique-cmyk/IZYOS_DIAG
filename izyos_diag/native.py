@@ -82,19 +82,22 @@ def _patch_edge(log):
 class Api:
     """Fonctions appelables par l'interface (window.pywebview.api)."""
 
+    # Attributs privés (« _ ») : pywebview n'explore que les attributs publics de l'API. Exposer la fenêtre lui
+    # faisait parcourir sans fin les objets Windows de la fenêtre (Bounds.Empty.Empty…) : mémoire et processeur
+    # consommés au démarrage (2.2.0 : jusqu'à 24 Go).
     def __init__(self):
-        self.window = None
-        self.full = False
+        self._window = None
+        self._full = False
 
     def fullscreen(self, on=None):
-        on = (not self.full) if on is None else bool(on)
-        if on != self.full and self.window:
-            self.window.toggle_fullscreen()
-            self.full = on
-        return self.full
+        on = (not self._full) if on is None else bool(on)
+        if on != self._full and self._window:
+            self._window.toggle_fullscreen()
+            self._full = on
+        return self._full
 
     def quit(self):
-        threading.Timer(0.3, lambda: close(self.window)).start()
+        threading.Timer(0.3, lambda: close(self._window)).start()
         return True
 
 
@@ -131,7 +134,7 @@ def run(url, title, monitor, log):
     api = Api()
     w = webview.create_window(title, url, js_api=api, width=1440, height=900, min_size=(1024, 680),
                               maximized=True, background_color='#002060', text_select=True)
-    api.window = w
+    api._window = w
     storage = os.path.join(paths.user_state_dir(), 'fenetre')
     os.makedirs(storage, exist_ok=True)
     t0 = time.time()

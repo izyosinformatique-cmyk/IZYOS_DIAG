@@ -13,6 +13,12 @@ except subprocess.TimeoutExpired:
 r = json.load(open(out)) if os.path.exists(out) else {}
 print('résultat', r, 'code', p.returncode)
 journal = os.path.join(tempfile.gettempdir(), 'izyos-diagnostic-journal.txt')
+explored = False
 if os.path.exists(journal):
-    print(''.join(open(journal, encoding='utf-8', errors='replace').readlines()[-15:]))
+    lines = open(journal, encoding='utf-8', errors='replace').readlines()
+    print(''.join(l[:300] for l in lines[-15:]))
+    explored = any('window.native' in l for l in lines)        # 2.2.0 : pywebview parcourait les objets de la fenêtre
+    if explored:
+        print('ÉCHEC : pywebview explore les objets internes de la fenêtre')
+closed = closed and not explored
 sys.exit(0 if closed and r.get('native') and r.get('ui') and r.get('config') else 1)

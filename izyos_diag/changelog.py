@@ -14,7 +14,14 @@ La version la plus récente est TOUJOURS la première de la liste.
 import json
 import os
 
-CHANGELOG = [{'version': '2.2.2',
+CHANGELOG = [{'version': '2.2.3',
+  'date': '11/12/2026',
+  'type': 'Correctif',
+  'notes': [['windows',
+             "Correction de la fuite de mémoire de la 2.2 : au démarrage, la fenêtre pouvait occuper jusqu'à "
+             '24 Go de mémoire, faire chauffer le PC et fausser le benchmark (cause probable du plantage au '
+             'premier lancement).']]},
+ {'version': '2.2.2',
   'date': '11/12/2026',
   'type': 'Correctif',
   'notes': [['windows',
