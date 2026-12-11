@@ -1292,6 +1292,8 @@ class Handler(BaseHTTPRequestHandler):
                 if 0 < n < 8000:
                     log('Interface : ' + self.rfile.read(n).decode('utf-8', 'replace')[:600], 'yellow')
                 return self.j({'ok': True})
+            if path == '/api/debug/mem':
+                return self.j({'mb': process_mb(), 'threads': thread_dump(), 'jobs': len(JOBS)})
             if path == '/api/ping':
                 return self.j({'ok': True, 'version': VERSION, 'date': DATE})
             if path == '/api/session':
@@ -1858,6 +1860,52 @@ def open_window(url, port, fallback=False):
 
 # ------------------------------------------------------------------ démarrage
 
+def process_mb():
+    """Mémoire privée du moteur (Mo)."""
+    try:
+        if IS_WIN:
+            import ctypes
+            from ctypes import wintypes
+
+            class PMC(ctypes.Structure):
+                _fields_ = [('cb', wintypes.DWORD), ('PageFaultCount', wintypes.DWORD), ('PeakWorkingSetSize', ctypes.c_size_t),
+                            ('WorkingSetSize', ctypes.c_size_t), ('QuotaPeakPagedPoolUsage', ctypes.c_size_t), ('QuotaPagedPoolUsage', ctypes.c_size_t),
+                            ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t), ('QuotaNonPagedPoolUsage', ctypes.c_size_t),
+                            ('PagefileUsage', ctypes.c_size_t), ('PeakPagefileUsage', ctypes.c_size_t), ('PrivateUsage', ctypes.c_size_t)]
+            c = PMC(); c.cb = ctypes.sizeof(PMC)
+            ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.windll.kernel32.GetCurrentProcess(), ctypes.byref(c), c.cb)
+            return round(c.PrivateUsage / 1048576)
+        for l in open('/proc/self/status'):
+            if l.startswith('VmRSS:'):
+                return round(int(l.split()[1]) / 1024)
+    except Exception:
+        pass
+    return None
+
+
+def thread_dump():
+    import traceback
+    names = {t.ident: t.name for t in threading.enumerate()}
+    out = []
+    for tid, fr in sys._current_frames().items():
+        st = traceback.extract_stack(fr)[-4:]
+        out.append(f"[{names.get(tid, tid)}] " + ' > '.join(f'{os.path.basename(x.filename)}:{x.lineno} {x.name}' for x in st))
+    return out
+
+
+def memory_guard():
+    """Surveille la mémoire du moteur : au-delà de 3 Go, consigne dans le journal ce que fait chaque fil."""
+    dumped_at = 0
+    while STATE['running']:
+        time.sleep(15)
+        mb = process_mb()
+        if mb and mb > 3000 and mb - dumped_at > 2000:
+            dumped_at = mb
+            log(f'Mémoire du moteur anormale : {mb} Mo. Fils en cours :', 'red')
+            for line in thread_dump():
+                log('   ' + line)
+
+
 def banner():
     d = f'{DATE[8:]}/{DATE[5:7]}/{DATE[:4]}'
     name = {'windows': 'Windows', 'mac': 'macOS', 'linux': 'Linux'}[PLATFORM]
@@ -1876,6 +1924,13 @@ def serve(port=8765, port_file='', owner='', open_ui=True):
         windows.enable_ansi(); windows.raise_priority()
         windows.console_title('IZYOS Diagnostic - moteur (ne pas fermer)')
     banner()
+    try:                                                    # plantage brutal : trace dans le journal
+        import faulthandler
+        STATE['fault_file'] = open(os.path.join(tempfile.gettempdir(), 'izyos-diagnostic-plantage.txt'), 'a')
+        faulthandler.enable(STATE['fault_file'])
+    except Exception:
+        pass
+    threading.Thread(target=memory_guard, daemon=True, name='surveillance-memoire').start()
     limits = {'windows': 'tests limites', 'mac': 'températures et MDM non lus',
               'linux': 'SMART, n° de série, RAM détaillée, benchmark disque limités'}[PLATFORM]
     log(f"Droits administrateur : {'oui' if IS_ROOT else 'NON (' + limits + ')'}", '' if IS_ROOT else 'yellow')
