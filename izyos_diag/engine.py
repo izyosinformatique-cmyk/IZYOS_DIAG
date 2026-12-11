@@ -388,9 +388,15 @@ def parse_smartctl(j):
     out['temperature'] = (j.get('temperature') or {}).get('current')
     out['powerOnHours'] = (j.get('power_on_time') or {}).get('hours')
     out['startStop'] = j.get('power_cycle_count')
+    out['powerCycles'] = j.get('power_cycle_count')
     nv = j.get('nvme_smart_health_information_log')
     if nv:
         out['wear'] = nv.get('percentage_used')
+        out['powerCycles'] = out['powerCycles'] or nv.get('power_cycles')
+        out['unsafeShutdowns'] = nv.get('unsafe_shutdowns')
+        out['mediaErrors'] = nv.get('media_errors')
+        if nv.get('data_units_written') is not None:
+            out['writtenTB'] = round(nv['data_units_written'] * 512000 / 1e12, 2)
         out['readErrorsUncorrected'] = nv.get('media_errors')
         out['powerOnHours'] = out['powerOnHours'] or nv.get('power_on_hours')
         if nv.get('critical_warning'):
@@ -401,6 +407,8 @@ def parse_smartctl(j):
         unc = sum(v for v in (raw(197), raw(198)) if v)
         out['readErrorsUncorrected'] = unc
         realloc = raw(5) or 0
+        out['reallocated'] = raw(5); out['pending'] = raw(197)
+        out['unsafeShutdowns'] = raw(192) if raw(192) is not None else raw(174)
         if realloc > 0 and out['health'] == 'Healthy':
             out['health'] = 'Warning'
         for i in ATA_WEAR_IDS:
@@ -427,7 +435,7 @@ def storage_health():
                 s = {}
         if s.get('reliability'):
             smart_read += 1
-        info.update({k: s.get(k) for k in ('wear', 'temperature', 'temperatureMax', 'powerOnHours', 'readErrorsUncorrected', 'writeErrorsUncorrected', 'readErrorsTotal', 'startStop')})
+        info.update({k: s.get(k) for k in ('wear', 'temperature', 'temperatureMax', 'powerOnHours', 'readErrorsUncorrected', 'writeErrorsUncorrected', 'readErrorsTotal', 'startStop', 'powerCycles', 'unsafeShutdowns', 'writtenTB', 'mediaErrors', 'reallocated', 'pending')})
         info['health'] = s.get('health') or 'Inconnu'
         info['reliability'] = bool(s.get('reliability'))
         info['operational'] = ''
@@ -1027,7 +1035,7 @@ def mac_storage_health():
             except Exception:
                 s = {}
         info = dict(d)
-        info.update({k: s.get(k) for k in ('wear', 'temperature', 'temperatureMax', 'powerOnHours', 'readErrorsUncorrected', 'writeErrorsUncorrected', 'readErrorsTotal', 'startStop')})
+        info.update({k: s.get(k) for k in ('wear', 'temperature', 'temperatureMax', 'powerOnHours', 'readErrorsUncorrected', 'writeErrorsUncorrected', 'readErrorsTotal', 'startStop', 'powerCycles', 'unsafeShutdowns', 'writtenTB', 'mediaErrors', 'reallocated', 'pending')})
         if s.get('health') == 'Unhealthy' or d['health'] == 'Unhealthy':
             info['health'] = 'Unhealthy'
         info['reliability'] = bool(s.get('reliability'))

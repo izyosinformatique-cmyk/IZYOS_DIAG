@@ -166,6 +166,17 @@ export function evalMemory(m, sys, q = null) {
 
 export const isInternal = dk => !/^(USB|SD|MMC|File Backed Virtual|Virtual|iSCSI)$/i.test(dk.bus || '');
 
+/** Usage du disque : heures d'allumage, démarrages, volume écrit */
+export function usageText(d) {
+  const nf = v => Math.round(v).toLocaleString('fr-FR');
+  const u = [];
+  if (d.powerOnHours > 0) u.push(`${nf(d.powerOnHours)} h d'utilisation${d.powerOnHours >= 48 ? ` (≈ ${d.powerOnHours >= 8760 ? (d.powerOnHours / 8760).toFixed(1).replace('.', ',') + ' ans' : Math.round(d.powerOnHours / 24) + ' jours'} allumé)` : ''}`);
+  if (d.powerCycles > 0) u.push(`${nf(d.powerCycles)} démarrages`);
+  if (d.writtenTB > 0) u.push(`${String(d.writtenTB).replace('.', ',')} To écrits`);
+  if (d.unsafeShutdowns > 0) u.push(`${nf(d.unsafeShutdowns)} coupures brutales`);
+  return u.length ? ` · ${u.join(', ')}` : '';
+}
+
 export function evalStorage(s) {
   if (!s) return { status: 'untested', summary: 'Données indisponibles', defects: [] };
   const disks = (s.disks || []).filter(isInternal);
@@ -184,15 +195,18 @@ export function evalStorage(s) {
     const unc = (d.readErrorsUncorrected || 0) + (d.writeErrorsUncorrected || 0);
     if (unc > 0) { st = worst(st, unc > 10 ? 'fail' : 'warn'); defects.push(D(`${name} : ${unc} erreur(s) non corrigée(s)`, unc > 10)); }
     if (d.temperature != null && d.temperature >= 70) { st = worst(st, 'warn'); defects.push(D(`${name} : température élevée ${d.temperature} °C`)); }
+    if (d.reallocated > 0) { st = worst(st, d.reallocated > 50 ? 'fail' : 'warn'); defects.push(D(`${name} : ${d.reallocated} secteur(s) réalloué(s)`, d.reallocated > 50)); }
+    if (d.pending > 0) { st = worst(st, 'warn'); defects.push(D(`${name} : ${d.pending} secteur(s) instable(s) en attente`)); }
+    if (d.mediaErrors > 0) { st = worst(st, 'warn'); defects.push(D(`${name} : ${d.mediaErrors} erreur(s) d'intégrité des données`)); }
     const HL = { Healthy: 'état SMART bon', Warning: 'avertissement SMART', Unhealthy: 'état SMART défaillant', Inconnu: 'état non lu' };
-    parts.push(`${d.mediaType && d.mediaType !== 'Unspecified' ? d.mediaType : 'Disque'} ${d.sizeGB} Go : ${life != null ? `santé ${life} %` : (HL[d.health] || d.health || '?')}`);
+    parts.push(`${d.mediaType && d.mediaType !== 'Unspecified' ? d.mediaType : 'Disque'} ${d.sizeGB} Go : ${life != null ? `santé ${life} %` : (HL[d.health] || d.health || '?')}${usageText(d)}`);
   }
   const pf = (s.predictFailure || []).filter(p => p.predict);
   if (pf.length) { st = 'fail'; defects.push(D('Prédiction de panne SMART active', true)); }
   const noRel = disks.every(d => !d.reliability);
   let summary = parts.join(' · ');
   if (noRel) summary += ' · compteurs SMART détaillés non exposés';
-  return { status: st, summary, defects, measures: { disks: disks.map(d => ({ model: d.model, sizeGB: d.sizeGB, type: d.mediaType, bus: d.bus, health: d.health, lifePct: d.wear != null ? 100 - d.wear : null, temp: d.temperature, hours: d.powerOnHours })) } };
+  return { status: st, summary, defects, measures: { disks: disks.map(d => ({ model: d.model, sizeGB: d.sizeGB, type: d.mediaType, bus: d.bus, health: d.health, lifePct: d.wear != null ? 100 - d.wear : null, temp: d.temperature, hours: d.powerOnHours, cycles: d.powerCycles, writtenTB: d.writtenTB, unsafe: d.unsafeShutdowns })) } };
 }
 
 export function evalBattery(b, form, set) {

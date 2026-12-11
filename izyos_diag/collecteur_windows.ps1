@@ -469,6 +469,80 @@ try { `$s = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearche
 
 # ---------------------------------------------------------------- stockage (SMART)
 
+# Compteurs SMART detailles : NVMe par le journal « SMART / Health » du disque (comme CrystalDiskInfo),
+# SATA par les attributs SMART exposes par Windows. Heures d'utilisation, nombre de demarrages, volume ecrit...
+$script:SmartType = $null
+function Initialize-SmartReader {
+    if ($script:SmartType) { return $true }
+    try {
+        Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class IzyosSmart {
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr tpl);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool DeviceIoControl(SafeFileHandle h, uint code, byte[] inBuf, int inSize, byte[] outBuf, int outSize, out int ret, IntPtr ov);
+    // Journal NVMe 02h (SMART / Health Information, 512 octets) ; null si indisponible
+    public static byte[] NvmeHealth(int drive) {
+        using (var h = CreateFile(@"\\.\PhysicalDrive" + drive, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) {
+            if (h.IsInvalid) return null;
+            const int hdr = 8, psd = 40, len = 512;
+            var buf = new byte[hdr + psd + len];
+            BitConverter.GetBytes(50).CopyTo(buf, 0);          // StorageDeviceProtocolSpecificProperty
+            BitConverter.GetBytes(0).CopyTo(buf, 4);           // PropertyStandardQuery
+            BitConverter.GetBytes(3).CopyTo(buf, 8);           // ProtocolTypeNvme
+            BitConverter.GetBytes(2).CopyTo(buf, 12);          // NVMeDataTypeLogPage
+            BitConverter.GetBytes(2).CopyTo(buf, 16);          // journal 02h
+            BitConverter.GetBytes(0).CopyTo(buf, 20);
+            BitConverter.GetBytes(psd).CopyTo(buf, 24);        // ProtocolDataOffset
+            BitConverter.GetBytes(len).CopyTo(buf, 28);        // ProtocolDataLength
+            int ret;
+            if (!DeviceIoControl(h, 0x2D1400, buf, buf.Length, buf, buf.Length, out ret, IntPtr.Zero)) return null;
+            var data = new byte[len];
+            Array.Copy(buf, hdr + psd, data, 0, len);
+            return data;
+        }
+    }
+}
+"@ -ErrorAction Stop
+        $script:SmartType = $true
+    } catch { $script:SmartType = $false; Write-Step "Lecture SMART detaillee indisponible : $($_.Exception.Message)" 'Yellow' }
+    return $script:SmartType
+}
+function Get-U64($b, $o) { return [double][BitConverter]::ToUInt64($b, $o) }
+function Get-NvmeCounters([int]$drive) {
+    if (-not (Initialize-SmartReader)) { return $null }
+    $b = $null; try { $b = [IzyosSmart]::NvmeHealth($drive) } catch {}
+    if (-not $b -or ($b | Measure-Object -Sum).Sum -eq 0) { return $null }
+    return [ordered]@{
+        powerOnHours = Get-U64 $b 128; powerCycles = Get-U64 $b 112; unsafeShutdowns = Get-U64 $b 144
+        mediaErrors = Get-U64 $b 160; percentUsed = [int]$b[5]; availableSpare = [int]$b[3]; criticalWarning = [int]$b[0]
+        writtenTB = [math]::Round((Get-U64 $b 48) * 512000 / 1e12, 2); readTB = [math]::Round((Get-U64 $b 32) * 512000 / 1e12, 2)
+        temperatureC = $(if ([BitConverter]::ToUInt16($b, 1) -gt 0) { [BitConverter]::ToUInt16($b, 1) - 273 } else { $null })
+    }
+}
+function Get-AtaCounters {
+    # attributs SMART bruts (SATA) exposes par Windows, indexes par numero de disque
+    $map = @{}
+    $dd = @(Q 'Win32_DiskDrive')
+    foreach ($f in (Q 'MSStorageDriver_FailurePredictData' 'root\wmi')) {
+        $v = [byte[]]$f.VendorSpecific; if (-not $v -or $v.Length -lt 362) { continue }
+        $inst = (S $f.InstanceName) -replace '_\d+$', ''
+        $disk = @($dd | Where-Object { (S $_.PNPDeviceID) -ieq $inst })[0]
+        if (-not $disk) { continue }
+        $a = @{}
+        for ($i = 0; $i -lt 30; $i++) {
+            $o = 2 + $i * 12; $id = $v[$o]; if ($id -eq 0) { continue }
+            $raw = [double]([BitConverter]::ToUInt32($v, $o + 5)) + [double]$v[$o + 9] * 4294967296
+            $a[[int]$id] = $raw
+        }
+        $map[[string]$disk.Index] = $a
+    }
+    return $map
+}
+
 function Get-StorageHealth {
     $out = [ordered]@{ disks = @(); predictFailure = @(); volumes = @(); error = '' }
     try {
@@ -492,6 +566,32 @@ function Get-StorageHealth {
                 readErrorsTotal = $(if ($rc) { N $rc.ReadErrorsTotal } else { $null })
                 startStop = $(if ($rc) { N $rc.StartStopCycleCount } else { $null })
                 reliability = ($null -ne $rc)
+                powerCycles = $null; unsafeShutdowns = $null; writtenTB = $null; mediaErrors = $null; reallocated = $null; pending = $null; smartSource = ''
+            }
+        }
+        # compteurs detailles (heures, demarrages, volume ecrit) : NVMe puis SATA
+        $ata = $null
+        foreach ($k in $out.disks) {
+            if ($k.bus -eq 'NVMe') {
+                $n = Get-NvmeCounters ([int]$k.id)
+                if ($n) {
+                    if (-not $k.powerOnHours) { $k.powerOnHours = $n.powerOnHours }
+                    $k.powerCycles = $n.powerCycles; $k.unsafeShutdowns = $n.unsafeShutdowns; $k.writtenTB = $n.writtenTB; $k.mediaErrors = $n.mediaErrors
+                    if ($null -eq $k.wear) { $k.wear = $n.percentUsed }
+                    if ($null -eq $k.temperature -and $n.temperatureC) { $k.temperature = $n.temperatureC }
+                    $k.smartSource = 'NVMe'
+                }
+            } elseif ($k.bus -in @('SATA', 'ATA', 'RAID')) {
+                if ($null -eq $ata) { $ata = Get-AtaCounters }
+                $a = $ata[[string]$k.id]
+                if ($a) {
+                    if (-not $k.powerOnHours -and $a.ContainsKey(9)) { $k.powerOnHours = [math]::Round($a[9] % 4294967296) }
+                    if ($a.ContainsKey(12)) { $k.powerCycles = $a[12] }
+                    if ($a.ContainsKey(192)) { $k.unsafeShutdowns = $a[192] } elseif ($a.ContainsKey(174)) { $k.unsafeShutdowns = $a[174] }
+                    if ($a.ContainsKey(5)) { $k.reallocated = $a[5] }
+                    if ($a.ContainsKey(197)) { $k.pending = $a[197] }
+                    $k.smartSource = 'SATA'
+                }
             }
         }
     } catch { $out.error = $_.Exception.Message }

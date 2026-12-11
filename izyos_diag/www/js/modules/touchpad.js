@@ -24,7 +24,7 @@ export default {
         <p class="muted">Utilisez <b>uniquement le pavé tactile</b> dans la zone ci-dessous : balayez toute la surface, cliquez (gauche, droit, double), faites défiler à deux doigts, pincez pour zoomer et glissez avec clic maintenu.</p>
         <div class="tp-zone" id="tp"><canvas id="tp-c"></canvas><div class="tp-hint">Zone de test du pavé tactile</div></div>
         <div class="chips" id="tp-g"></div>
-        <p class="muted small">Un geste non détecté mais qui fonctionne ailleurs (ex. zoom dans une photo) ? Cliquez sur sa pastille pour le valider à la main ; un 2e clic le marque « non testable » (il ne compte plus). Test à la souris (PC fixe, pavé absent) : « Mode souris » écarte le pincement et le défilement horizontal.${PLATFORM === 'linux' ? ' <b>Sous Linux (X11 : Mint, Ubuntu en session Xorg…), le pincement n\'est pas transmis aux pages web</b> : testez le zoom dans le visionneur d\'images, puis cliquez sur « Zoom (pincer) ».' : ''}</p>
+        <p class="muted small">Un geste non détecté mais qui fonctionne ailleurs (ex. zoom dans une photo) ? Cliquez sur sa pastille pour le valider à la main ; un 2e clic le marque « non testable » (il ne compte plus). Test à la souris (PC fixe, pavé absent) : « Mode souris » écarte le pincement et les défilements à deux doigts.${PLATFORM === 'linux' ? ' <b>Sous Linux (X11 : Mint, Ubuntu en session Xorg…), le pincement n\'est pas transmis aux pages web</b> : testez le zoom dans le visionneur d\'images, puis cliquez sur « Zoom (pincer) ».' : ''}</p>
         <div class="row wrap gap"><button class="btn ghost" id="tp-reset">↺ Réinitialiser</button><button class="btn ghost" id="tp-mouse">🖱️ Mode souris</button></div>
       </div>
       <div class="card"><h4>Validation</h4><div id="tp-ck"></div></div>`;
@@ -85,7 +85,7 @@ export default {
       chips(); evaluate(); ctx.save();
     };
     el.querySelector('#tp-reset').onclick = () => { d.cells = []; d.gestures = {}; resize(); chips(); ctx.save(); };
-    el.querySelector('#tp-mouse').onclick = () => { for (const k of ['zoom', 'hscroll']) if (!d.gestures[k] || d.gestures[k] === 'manual') d.gestures[k] = 'na'; chips(); evaluate(); ctx.save(); };
+    el.querySelector('#tp-mouse').onclick = () => { for (const k of ['zoom', 'hscroll', 'vscroll']) if (!d.gestures[k] || d.gestures[k] === 'manual') d.gestures[k] = 'na'; chips(); evaluate(); ctx.save(); };
     checklist(el.querySelector('#tp-ck'), ITEMS, d.checks, () => { evaluate(); ctx.save(); });
     const ro = new ResizeObserver(resize); ro.observe(zone);
     chips();

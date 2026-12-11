@@ -14,7 +14,13 @@ La version la plus récente est TOUJOURS la première de la liste.
 import json
 import os
 
-CHANGELOG = [{'version': '2.5.1',
+CHANGELOG = [{'version': '2.6.0',
+  'date': '11/12/2026',
+  'type': 'Évolution',
+  'notes': ["SSD / disque dur : heures d'utilisation, nombre de démarrages, volume écrit (SSD NVMe) et "
+            "coupures brutales ; secteurs réalloués ou instables et erreurs d'intégrité signalés.",
+            'Pavé tactile : « Mode souris » écarte aussi le défilement vertical à deux doigts.']},
+ {'version': '2.5.1',
   'date': '11/12/2026',
   'type': 'Correctif',
   'notes': [['windows',
