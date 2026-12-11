@@ -93,6 +93,14 @@ def main():
     ap.add_argument('--limited', action='store_true', help='sans demander les droits administrateur')
     a, _ = ap.parse_known_args()
 
+    if paths.PLATFORM == 'windows' and not a.no_window and sys.platform == 'win32':
+        # une seule application ouverte à la fois sur le PC
+        import ctypes
+        _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, 'Local\\IzyosDiagnostic')
+        if ctypes.windll.kernel32.GetLastError() == 183:
+            ctypes.windll.user32.MessageBoxW(None, "IZYOS Diagnostic est déjà ouvert sur ce PC.\n\nSi sa fenêtre n'apparaît pas, fermez « IZYOS Diagnostic » "
+                                             "dans le Gestionnaire des tâches (Ctrl+Maj+Échap) puis relancez.", 'IZYOS Diagnostic', 0x40)
+            sys.exit(0)
     from . import engine
     if a.engine or paths.PLATFORM == 'windows' or paths.is_admin() or a.limited or a.no_window:
         owner = a.owner or os.environ.get('SUDO_USER') or ''

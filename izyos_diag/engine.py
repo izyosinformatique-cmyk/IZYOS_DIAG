@@ -1860,6 +1860,11 @@ def open_window(url, port, fallback=False):
 
 # ------------------------------------------------------------------ démarrage
 
+class Server(ThreadingHTTPServer):
+    # Windows : SO_REUSEADDR laisserait deux moteurs écouter le même port ; on veut un port exclusif
+    allow_reuse_address = not IS_WIN
+
+
 def process_mb():
     """Mémoire privée du moteur (Mo)."""
     try:
@@ -1893,11 +1898,36 @@ def thread_dump():
     return out
 
 
+def tree_memory():
+    """Mémoire de l'application par programme : moteur, fenêtre (WebView2), collecteurs PowerShell."""
+    try:
+        import psutil
+    except ImportError:
+        return None
+    me = psutil.Process()
+    rows = {}
+    for p in [me] + me.children(recursive=True):
+        try:
+            mi = p.memory_info()
+            mb = (getattr(mi, 'private', 0) or mi.rss) / 1048576
+            n = 'moteur' if p.pid == me.pid else p.name().replace('.exe', '')
+            rows[n] = rows.get(n, 0) + mb
+        except Exception:
+            pass
+    return {k: round(v) for k, v in rows.items()}
+
+
 def memory_guard():
-    """Surveille la mémoire du moteur : au-delà de 3 Go, consigne dans le journal ce que fait chaque fil."""
-    dumped_at = 0
+    """Surveille la mémoire de l'application : relevé dans le journal (toutes les 30 s pendant 10 min, puis toutes les
+    2 min) ; au-delà de 3 Go pour le moteur, consigne aussi ce que fait chaque fil."""
+    dumped_at, t0, last_log = 0, time.time(), 0
     while STATE['running']:
         time.sleep(15)
+        tm = tree_memory()
+        every = 30 if time.time() - t0 < 600 else 120
+        if tm and time.time() - last_log >= every:
+            last_log = time.time()
+            log('Mémoire (Mo) : ' + ', '.join(f'{k} {v}' for k, v in sorted(tm.items(), key=lambda x: -x[1])) + f' · total {sum(tm.values())}')
         mb = process_mb()
         if mb and mb > 3000 and mb - dumped_at > 2000:
             dumped_at = mb
@@ -1949,7 +1979,7 @@ def serve(port=8765, port_file='', owner='', open_ui=True):
     srv = None
     for p in list(range(port, port + 10)) + list(range(18765, 18775)) + list(range(28765, 28775)) + list(range(38765, 38775)):
         try:
-            srv = ThreadingHTTPServer(('127.0.0.1', p), Handler); STATE['port'] = p; break
+            srv = Server(('127.0.0.1', p), Handler); STATE['port'] = p; break
         except OSError:
             continue
     if not srv:

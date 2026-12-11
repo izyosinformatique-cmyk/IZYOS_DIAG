@@ -14,7 +14,16 @@ La version la plus récente est TOUJOURS la première de la liste.
 import json
 import os
 
-CHANGELOG = [{'version': '2.2.1',
+CHANGELOG = [{'version': '2.2.2',
+  'date': '11/12/2026',
+  'type': 'Correctif',
+  'notes': [['windows',
+             'Une seule application ouverte à la fois : un second lancement affiche un message au lieu '
+             "d'ouvrir un deuxième moteur sur le même port."],
+            ['windows',
+             'Journal enrichi pour le diagnostic : mémoire utilisée par la fenêtre, le moteur et les '
+             'collecteurs, et trace en cas de plantage.']]},
+ {'version': '2.2.1',
   'date': '11/12/2026',
   'type': 'Correctif',
   'notes': [['windows',

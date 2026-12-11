@@ -119,6 +119,11 @@ def close(window, cleanup=None, log=None):
 def run(url, title, monitor, log):
     """Ouvre la fenêtre (bloquant, fil principal) ; monitor(window) tourne à côté et ferme la fenêtre si le
     moteur s'arrête (bouton Quitter)."""
+    import logging
+    import tempfile
+    h = logging.FileHandler(os.path.join(tempfile.gettempdir(), 'izyos-diagnostic-journal.txt'), encoding='utf-8')
+    h.setFormatter(logging.Formatter('%(asctime)s  fenêtre %(levelname)s : %(message)s', '%Y-%m-%d %H:%M:%S'))
+    logging.getLogger('pywebview').addHandler(h)
     import webview
     from webview import settings as wvs
     wvs['OPEN_EXTERNAL_LINKS_IN_BROWSER'] = False

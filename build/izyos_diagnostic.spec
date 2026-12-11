@@ -16,7 +16,7 @@ if sys.platform == "win32":
     datas.append((str(PKG / "collecteur_windows.ps1"), "."))
     datas.append((str(PKG / "assets/icon.ico"), "."))
     # fenêtre propre (WebView2 de Windows) : uniquement le moteur d'affichage Edge de pywebview
-    hidden += ["webview", "webview.platforms.winforms", "webview.platforms.edgechromium", "clr"]
+    hidden += ["webview", "webview.platforms.winforms", "webview.platforms.edgechromium", "clr", "psutil"]
     _v = tuple(int(x) for x in VERSION.split(".")) + (0,)
     (ROOT / "build" / "version_info.txt").write_text(
         (ROOT / "build" / "version_info.template").read_text(encoding="utf-8")
