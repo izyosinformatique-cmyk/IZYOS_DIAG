@@ -31,6 +31,11 @@ jobs:
       - name: Test du collecteur Windows (vrai Windows)
         if: runner.os == 'Windows'
         run: python tests\windows_collector_test.py
+      - name: Endurance mémoire (vrai Windows)
+        if: runner.os == 'Windows'
+        run: |
+          pip install psutil
+          python tests\memory_soak_test.py
       - name: Compilation Windows
         if: runner.os == 'Windows'
         shell: cmd
