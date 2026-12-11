@@ -22,7 +22,7 @@ CREATE_NO_WINDOW = 0x08000000
 
 FAST = {'Get-Thermal', 'Get-PowerState', 'Get-Brightness', 'Set-Brightness', 'Get-LhmStatus',
         'Start-Lhm', 'Stop-Lhm', 'Start-LhmInstall', 'Get-UsbSnapshot', 'Get-Displays', 'Get-EthernetAdapters',
-        'Start-BenchJob', 'Get-JobStatus', 'Test-IsAdmin', 'Test-PawnIO'}
+        'Start-BenchJob', 'Get-JobStatus', 'Test-IsAdmin', 'Test-PawnIO', 'Get-PawnIOInfo'}
 
 
 def powershell_exe():
