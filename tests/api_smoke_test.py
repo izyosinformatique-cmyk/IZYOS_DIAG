@@ -77,6 +77,8 @@ for name, path in (('cpubench', '/api/cpubench'), ('ramtest', '/api/ramtest?mb=2
             assert st['ops'] > 0 and not st['cpuErrors'] and not st['ramErrors'], st
         if name == 'surface':
             assert st['disks'] and any(d.get('medianMBs') or d.get('error') for d in st['disks']), st
+            if sys.platform == 'win32':
+                assert any(d.get('medianMBs') for d in st['disks']), st
     except Exception as e:
         fails.append(name); print(f'  {name:<10} ERREUR {e}')
 # test de chauffe : 2 s de repos, 10 s de charge, 4 s de refroidissement, mesures reçues en direct

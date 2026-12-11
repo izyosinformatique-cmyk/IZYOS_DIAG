@@ -351,25 +351,31 @@ def _open_raw(path):
         k32 = ctypes.WinDLL('kernel32', use_last_error=True)
         k32.CreateFileW.restype = wintypes.HANDLE
         k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
-        k32.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
-        k32.SetFilePointerEx.argtypes = [wintypes.HANDLE, ctypes.c_longlong, ctypes.c_void_p, wintypes.DWORD]
+        class OVL(ctypes.Structure):
+            _fields_ = [('Internal', ctypes.c_size_t), ('InternalHigh', ctypes.c_size_t), ('Offset', wintypes.DWORD),
+                        ('OffsetHigh', wintypes.DWORD), ('hEvent', wintypes.HANDLE)]
+        k32.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(OVL)]
+        k32.ReadFile.restype = wintypes.BOOL
         k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
         h = k32.CreateFileW(path, 0x80000000, 3, None, 3, 0x20000000, None)     # lecture, partage, sans cache
-        if h == wintypes.HANDLE(-1).value:
+        if not h or h == wintypes.HANDLE(-1).value:
             raise OSError(ctypes.get_last_error(), f'ouverture de {path} impossible')
-        addr = ctypes.addressof(ctypes.c_char.from_buffer(buf))
+        keep = ctypes.c_char.from_buffer(buf)                      # garde le tampon en vie tant que le disque est ouvert
+        addr = ctypes.addressof(keep)
         n = wintypes.DWORD()
 
         def read(off, size):
-            k32.SetFilePointerEx(h, off, None, 0)
-            if not k32.ReadFile(h, ctypes.c_void_p(addr), size, ctypes.byref(n), None):
-                raise OSError(ctypes.get_last_error(), 'lecture refusée')
+            _ = (buf, keep)
+            ov = OVL(0, 0, off & 0xFFFFFFFF, off >> 32, None)           # position de lecture (handle synchrone)
+            if not k32.ReadFile(h, addr, size, ctypes.byref(n), ctypes.byref(ov)):
+                err = ctypes.get_last_error()
+                raise OSError(err, f'lecture refusée (code Windows {err})')
             return n.value
 
         def size():
             out = ctypes.c_longlong()
             ret = wintypes.DWORD()
-            k32.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
             ok = k32.DeviceIoControl(h, 0x7405C, None, 0, ctypes.byref(out), 8, ctypes.byref(ret), None)   # IOCTL_DISK_GET_LENGTH_INFO
             return out.value if ok else 0
         return read, size, lambda: k32.CloseHandle(h)
@@ -421,7 +427,8 @@ def disk_surface(job, targets, samples=200):
                     got = read(off, BS)
                     el = time.perf_counter() - t0
                     d['samples'].append(round(got / 1048576 / el, 1) if el > 0 else None)
-                except OSError:
+                except OSError as e:
+                    d.setdefault('readError', str(e))
                     d['errors'] += 1
                     d['errorAt'].append(round(off / 1e9, 1))
                     d['samples'].append(0)
@@ -429,6 +436,10 @@ def disk_surface(job, targets, samples=200):
                 job['stage'] = f"{t['name']} : zone {i + 1}/{samples}"
         finally:
             close()
+        if d['samples'] and d['errors'] == len(d['samples']):      # aucune lecture : outil en cause, pas le disque
+            d['error'] = f"lecture brute impossible ({d.get('readError', '')})"
+            d['errors'] = 0
+            continue
         sp = sorted(v for v in d['samples'] if v)
         if sp:
             med = sp[len(sp) // 2]
