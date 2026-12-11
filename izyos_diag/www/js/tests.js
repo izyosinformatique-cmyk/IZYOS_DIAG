@@ -301,8 +301,14 @@ export function evalUpdates(u) {
   if (!u) return { status: 'untested', summary: 'Données indisponibles', defects: [] };
   if (u.platform === 'mac' || u.platform === 'linux') {
     const defects = []; const parts = []; let st = 'ok';
-    if (u.supported === false) { st = 'warn'; defects.push(D(`${u.caption} ne reçoit plus de mises à jour de sécurité : installer une version récente${u.platform === 'mac' ? ' si le Mac est compatible' : ''}`)); }
-    parts.push(u.caption || u.osName);
+    if (u.supported === false) {
+      st = 'warn';
+      const tip = u.platform !== 'mac' ? ' : installer une version récente'
+        : u.latestOs && u.upgradable ? ` : installer ${u.latestOs.label}` : u.latestOs ? ` et ce Mac ne peut pas aller au-delà (${u.latestOs.label})` : ' : installer une version récente si le Mac est compatible';
+      defects.push(D(`${u.caption} ne reçoit plus de mises à jour de sécurité${tip}`));
+    }
+    parts.push(u.osLabel ? `${u.osLabel} (${u.osName})` : (u.caption || u.osName));
+    if (u.latestOs) parts.push(u.upgradable ? `peut passer en ${u.latestOs.label} (dernière version compatible avec ce Mac)` : `${u.latestOs.label} : dernière version compatible avec ce Mac`);
     if (u.pending > 0) parts.push(`${u.pending} mise(s) à jour en attente`);
     else if (u.pending === 0) parts.push('aucune mise à jour en attente');
     else if (u.pendingError) parts.push(u.pendingError);

@@ -14,7 +14,15 @@ La version la plus récente est TOUJOURS la première de la liste.
 import json
 import os
 
-CHANGELOG = [{'version': '2.3.0',
+CHANGELOG = [{'version': '2.4.0',
+  'date': '11/12/2026',
+  'type': 'Évolution',
+  'notes': [['mac',
+             'Mises à jour : le test indique la version de macOS installée et la dernière version officielle '
+             'compatible avec ce Mac (ex. « macOS 14 Sonoma · peut passer en macOS 15 Sequoia »). Si le '
+             "système n'est plus mis à jour, l'application précise s'il faut installer la version compatible "
+             'ou si le Mac ne peut pas aller au-delà.']]},
+ {'version': '2.3.0',
   'date': '11/12/2026',
   'type': 'Évolution',
   'notes': [['windows',
@@ -129,6 +137,8 @@ def for_platform(platform):
     out = []
     for v in CHANGELOG:
         items = [n if isinstance(n, str) else n[1] for n in v["notes"] if isinstance(n, str) or n[0] == platform]
+        if not items:
+            items = ["Pas de changement pour cette application dans cette version."]
         out.append({"version": v["version"], "date": v["date"], "items": items})
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "changelog_1x.json"), encoding="utf-8") as f:

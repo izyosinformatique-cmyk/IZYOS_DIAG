@@ -1780,6 +1780,47 @@ def _supported_mac(ver):
     # macOS 27 (2026), 26 Tahoe (2025) et 15 Sequoia reçoivent encore des correctifs de sécurité
     return major >= 15
 
+MACOS_NAMES = {'27': 'Golden Gate', '26': 'Tahoe', '15': 'Sequoia', '14': 'Sonoma', '13': 'Ventura', '12': 'Monterey',
+               '11': 'Big Sur', '10.15': 'Catalina', '10.14': 'Mojave', '10.13': 'High Sierra', '10.12': 'Sierra', '10.11': 'El Capitan'}
+# Dernière version officielle de macOS par modèle Intel (identifiant « MacBookPro15,1 ») ; tout Mac Apple Silicon : macOS 27.
+# Listes de compatibilité Apple : macOS 26 Tahoe = dernière version pour Intel (MacBook Pro 16" 2019, 13" 2020 4 ports,
+# iMac 2020, Mac Pro 2019).
+MACOS_MAX_INTEL = {
+    'MacBookPro': [((16, 0), '26'), ((15, 0), '15'), ((14, 0), '13'), ((13, 0), '12'),
+                   ((12, 0), '12'), ((11, 4), '12'), ((11, 0), '11'), ((9, 0), '10.15'), ((6, 0), '10.13'), ((0, 0), '10.11')],
+    'MacBookAir': [((9, 0), '15'), ((8, 0), '14'), ((7, 0), '12'), ((6, 0), '11'), ((5, 0), '10.15'), ((3, 0), '10.13'), ((0, 0), '10.11')],
+    'MacBook': [((10, 0), '13'), ((9, 0), '12'), ((8, 0), '11'), ((5, 0), '10.13'), ((0, 0), '10.11')],
+    'iMac': [((20, 0), '26'), ((19, 0), '15'), ((18, 0), '13'), ((16, 0), '12'), ((15, 0), '11'), ((14, 4), '11'), ((13, 0), '10.15'),
+             ((10, 0), '10.13'), ((0, 0), '10.11')],
+    'iMacPro': [((1, 0), '15')],
+    'Macmini': [((8, 0), '15'), ((7, 0), '12'), ((6, 0), '10.15'), ((4, 0), '10.13'), ((0, 0), '10.11')],
+    'MacPro': [((7, 0), '26'), ((6, 0), '12'), ((5, 0), '10.14'), ((0, 0), '10.11')],
+}
+
+
+MACOS_MAX_EXACT = {'MacBookPro16,3': '15'}       # MacBook Pro 13" 2020 deux ports : pas de Tahoe
+
+
+def macos_latest_for(ident, arm):
+    """Dernière version officielle de macOS que peut recevoir ce Mac."""
+    m = re.match(r'([A-Za-z]+)(\d+),(\d+)', ident or '')
+    first_as = {'MacBookPro': 17, 'MacBookAir': 10, 'iMac': 21, 'Macmini': 9}      # premiers identifiants Apple Silicon
+    if arm or (m and (m.group(1) == 'Mac' or int(m.group(2)) >= first_as.get(m.group(1), 999))):
+        v = '27'
+    elif ident in MACOS_MAX_EXACT:
+        v = MACOS_MAX_EXACT[ident]
+    elif m and m.group(1) in MACOS_MAX_INTEL:
+        key = (int(m.group(2)), int(m.group(3)))
+        v = next((ver for (lim, ver) in MACOS_MAX_INTEL[m.group(1)] if key >= lim), None)
+    else:
+        v = None
+    return {'version': v, 'name': MACOS_NAMES.get(v, ''), 'label': f"macOS {v} {MACOS_NAMES.get(v, '')}".strip()} if v else None
+
+
+def _ver_key(v):
+    return tuple(int(x) for x in re.findall(r'\d+', str(v))[:2]) or (0,)
+
+
 def updates_info():
     o = {'platform': PLATFORM, 'osName': '', 'caption': '', 'build': 0, 'displayVersion': '', 'win11': None, 'eol': '', 'supported': None,
          'lastUpdate': '', 'lastSearch': '', 'pending': None, 'pendingTitles': [], 'pendingError': '',
@@ -1789,6 +1830,15 @@ def updates_info():
         o['osName'] = ver; o['caption'] = f'macOS {ver}'; o['build'] = run(['sw_vers', '-buildVersion']).strip() or 1
         o['supported'] = _supported_mac(ver)
         hw = (sp('SPHardwareDataType') or [{}])[0]
+        ident = hw.get('machine_model', '') or sysctl('hw.model')
+        arm = platform.machine() == 'arm64' or 'Apple' in (hw.get('chip_type', '') or '')
+        latest = macos_latest_for(ident, arm)
+        o['modelId'] = ident
+        if latest:
+            o['latestOs'] = latest
+            maj = '.'.join(ver.split('.')[:2]) if ver.startswith('10.') else ver.split('.')[0]
+            o['osLabel'] = f"macOS {maj} {MACOS_NAMES.get(maj, '')}".strip()
+            o['upgradable'] = _ver_key(latest['version']) > _ver_key(ver)
         o['biosVersion'] = hw.get('boot_rom_version', '')
         sn = hw.get('serial_number', '')
         if sn:
