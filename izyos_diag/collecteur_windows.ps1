@@ -529,7 +529,7 @@ function Get-PawnIOInfo {
     return [ordered]@{ service = $svc; uninstall = $uninst; files = $files; marker = (Test-Path -LiteralPath $script:PawnMark) }
 }
 function Test-PawnIO {
-    try { return [bool](Get-Service -Name 'PawnIO' -ErrorAction Stop) } catch {}
+    # installe = bibliotheque presente (apres desinstallation, le service du pilote reste « arrete » jusqu'au redemarrage)
     return (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'PawnIO\PawnIOLib.dll'))
 }
 function Open-Sensors {
