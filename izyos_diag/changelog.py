@@ -14,7 +14,12 @@ La version la plus récente est TOUJOURS la première de la liste.
 import json
 import os
 
-CHANGELOG = [{'version': '2.4.0',
+CHANGELOG = [{'version': '2.4.1',
+  'date': '11/12/2026',
+  'type': 'Correctif',
+  'notes': ["Nouveau logo IZYOS dans l'application (barre du haut, écran de connexion) et sur les rapports "
+            "PDF ; nouvelle icône de l'application : le « O » du logo en bleu clair sur fond bleu foncé."]},
+ {'version': '2.4.0',
   'date': '11/12/2026',
   'type': 'Évolution',
   'notes': [['mac',

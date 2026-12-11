@@ -33,7 +33,7 @@ export function buildReport(diag, settings, previous, version = '') {
   const therm = t('thermal').measures || {};
   const perf = t('perf').measures || {};
   const cpu = (sys.cpu || [])[0] || {};
-  const logo = settings.hasLogo ? `<img class="logo" src="__DATA__/logo.png">` : `<div class="wordmark">IZYOS<small>INFORMATIQUE</small></div>`;
+  const logo = settings.hasLogo ? `<img class="logo" src="__DATA__/logo.png">` : `<img class="logo" src="__WWW__/img/logo-izyos.png" alt="IZYOS">`;
   const row = (k, v) => v || v === 0 ? `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>` : '';
   const ring = Math.max(0, Math.min(100, sc.score));
   const prevSc = previous ? computeScore(previous, settings) : null;

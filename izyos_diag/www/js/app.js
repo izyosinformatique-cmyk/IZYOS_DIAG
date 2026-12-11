@@ -841,7 +841,7 @@ function renderSettings() {
         <div><h4>Magasin (en-tête du rapport)</h4><div class="form-grid one">
           ${[['name', 'Nom commercial'], ['legal', 'Raison sociale'], ['address', 'Adresse'], ['phone', 'Téléphone'], ['email', 'E-mail'], ['web', 'Site web'], ['siret', 'SIRET'], ['slogan', 'Signature']].map(([k, l]) => `<label>${l}<input data-shop="${k}" value="${esc(s.shop[k] || '')}"></label>`).join('')}
           <label>Logo (PNG) <input type="file" accept="image/png,image/jpeg" id="st-logo"></label>
-          ${s.hasLogo ? `<img src="/data/logo.png?t=${Date.now()}" class="logo-prev">` : '<span class="muted small">Sans logo, le rapport affiche « IZYOS » aux couleurs de la charte.</span>'}
+          ${s.hasLogo ? `<img src="/data/logo.png?t=${Date.now()}" class="logo-prev">` : '<span class="muted small">Sans logo personnalisé, le rapport affiche le logo IZYOS.</span>'}
         </div></div>
       </div>
       <div class="grid2">
@@ -943,7 +943,7 @@ function showLock(msg = '') {
   const w = document.createElement('div');
   w.id = 'lock';
   w.innerHTML = `<form class="lock-box" autocomplete="off">
-      <div class="wordmark">IZYOS<small>DIAGNOSTIC</small></div>
+      <div class="wordmark"><img src="img/logo-izyos.png" alt="IZYOS"><small>DIAGNOSTIC</small></div>
       <p>Application protégée. Saisissez le mot de passe pour continuer.</p>
       <input type="text" class="pw" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" id="lock-pw" placeholder="Mot de passe" autofocus>
       <button class="btn-launch small" type="submit">🔓 Déverrouiller</button>
@@ -1017,7 +1017,7 @@ async function quit() {
   if (S.diag) await saveNow();
   try { await api.post('/api/shutdown'); } catch { /* */ }
   if (isNative()) { try { await window.pywebview.api.quit(); } catch { /* */ } }
-  document.body.innerHTML = '<div class="bye"><div class="wordmark">IZYOS</div><p>Vous pouvez fermer cette fenêtre.</p></div>';
+  document.body.innerHTML = '<div class="bye"><div class="wordmark"><img src="img/logo-izyos.png" alt="IZYOS"></div><p>Vous pouvez fermer cette fenêtre.</p></div>';
   setTimeout(() => window.close(), 300);
 }
 window.addEventListener('beforeunload', () => { if (S.diag) saveNow(); });

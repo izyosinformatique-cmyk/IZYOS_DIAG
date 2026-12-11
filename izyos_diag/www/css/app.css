@@ -22,8 +22,8 @@ kbd { border: 1px solid #cfdbe6; border-bottom-width: 2px; }
 /* ---------- barre du haut */
 .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 24px; padding: 10px 24px; background: var(--navy); color: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.15); }
 .brand { display: flex; align-items: center; gap: 12px; }
-.wm { font-weight: 800; font-size: 1.6rem; letter-spacing: .12em; color: #fff; }
-.wm::after { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); margin-left: 4px; }
+.wm { display: inline-flex; align-items: center; background: #fff; border-radius: 10px; padding: 7px 12px; }
+.wm img { height: 22px; display: block; }
 .tag-l { font-weight: 600; color: var(--cyan); border-left: 1px solid rgba(255,255,255,.25); padding-left: 12px; line-height: 1.15; }
 .tag-l small { display: block; color: rgba(255,255,255,.6); font-weight: 400; font-size: .72rem; }
 #topnav { display: flex; gap: 4px; margin-left: auto; }
@@ -254,7 +254,7 @@ dl.spec dt { color: var(--muted); } dl.spec dd { margin: 0; font-weight: 600; }
 .toast { background: var(--navy); color: #fff; padding: 12px 18px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.2); max-width: 420px; animation: fade .2s; transition: .4s; }
 .toast.success { background: var(--ok); } .toast.error { background: var(--fail); } .toast.out { opacity: 0; transform: translateX(30px); }
 .bye { display: grid; place-content: center; height: 100vh; text-align: center; background: var(--navy); color: #fff; }
-.bye .wordmark { font-size: 3rem; font-weight: 800; letter-spacing: .15em; }
+.bye .wordmark { font-size: 3rem; font-weight: 800; letter-spacing: .15em; background: #fff; border-radius: 14px; padding: 14px 22px; display: inline-block; }
 
 /* largeur réellement disponible (tient compte du zoom) : classe posée par l'application */
 body.narrow .hero, body.narrow .grid2, body.narrow .grid3, body.narrow .res-top { grid-template-columns: 1fr; }
@@ -275,7 +275,8 @@ body.narrow .form-grid { grid-template-columns: 1fr 1fr; }
 #lock { position: fixed; inset: 0; z-index: 5000; display: grid; place-items: center; background: linear-gradient(135deg, var(--navy), #0b5aa6); }
 .lock-box { background: #fff; border-radius: 20px; padding: 36px 40px; width: min(420px, 90vw); text-align: center; box-shadow: 0 30px 80px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 14px; align-items: stretch; }
 .lock-box .wordmark { font-weight: 800; font-size: 2.4rem; letter-spacing: .15em; color: var(--navy); line-height: 1; }
-.lock-box .wordmark small { display: block; font-size: .7rem; letter-spacing: .4em; color: var(--cyan); margin-top: 4px; }
+.lock-box .wordmark img, .bye .wordmark img { height: 46px; display: block; margin: 0 auto; }
+.lock-box .wordmark small { display: block; font-size: .7rem; letter-spacing: .4em; color: var(--cyan); margin-top: 10px; }
 .lock-box p { color: var(--muted); margin: 0; }
 .lock-box input { text-align: center; font-size: 1.1rem; padding: 12px !important; }
 .lock-box .btn-launch { justify-content: center; }
