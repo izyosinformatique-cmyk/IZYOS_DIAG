@@ -172,7 +172,7 @@ function renderHome() {
         </div>
         <button class="btn-launch" id="h-go"><span>▶</span> LANCER UN DIAGNOSTIC COMPLET</button>
         ${running ? `<button class="btn ghost light" id="h-resume">↻ Reprendre le diagnostic en cours de ce PC (${esc(fmtDate(running.updatedAt))})</button>` : ''}
-        ${S.config.isAdmin === false ? '<div class="alert warn">⚠ Le moteur ne tourne pas en administrateur : SMART, batterie, températures et benchmarks seront limités. Relancez l\'application et ${PLATFORM === 'windows' ? 'acceptez la demande d\'autorisation de Windows' : 'saisissez le mot de passe administrateur'}.</div>' : ''}
+        ${S.config.isAdmin === false ? `<div class="alert warn">⚠ Le moteur ne tourne pas en administrateur : SMART, batterie, températures et benchmarks seront limités. Relancez l'application et ${PLATFORM === 'windows' ? 'acceptez la demande d\'autorisation de Windows' : 'saisissez le mot de passe administrateur'}.</div>` : ''}
       </div>
       <div class="hero-r card" id="h-pc">${sys ? pcCard(sys, mine) : '<div class="loading"><i class="spin"></i> Identification de ce PC…</div>'}</div>
     </section>
