@@ -1399,7 +1399,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/open':
             what, root = q.get('what'), kind_root(q)
             target = None
-            if what == 'reports':
+            if what == 'printable':                      # version imprimable : ouverte dans le navigateur du PC
+                what, target = 'file', os.path.join(report_tmp_dir(find_browser()), os.path.basename(q.get('f', '')))
+            elif what == 'reports':
                 target = os.path.join(root, 'reports')
             elif what == 'data':
                 target = DATA_DIR
@@ -1444,9 +1446,10 @@ class Handler(BaseHTTPRequestHandler):
                 write_file(LOCAL_CFG, json.dumps(cfg, ensure_ascii=False, indent=1))
                 init_data_dir()
                 return self.j({'ok': True, 'dataDir': DATA_DIR})
+            STATE['ui_config'] = True
             return self.j({'version': VERSION, 'date': DATE, 'platform': PLATFORM, 'dataWarning': STATE['data_warning'], 'port': STATE['port'],
                            'dataDir': DATA_DIR, 'appRoot': APP_ROOT, 'isAdmin': IS_ROOT, 'browser': find_browser() or '', 'computerName': socket.gethostname(),
-                           'ps': f'Python {platform.python_version()}', 'os': os_caption()})
+                           'ps': f'Python {platform.python_version()}', 'os': os_caption(), 'native': bool(STATE.get('native'))})
         if path == '/api/settings':
             f = os.path.join(DATA_DIR, 'settings.json')
             if method == 'POST':
@@ -1895,6 +1898,43 @@ def serve(port=8765, port_file='', owner='', open_ui=True):
     if port_file:
         write_file(port_file, str(STATE['port']))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    if os.environ.get('IZYOS_SELFTEST'):                   # contrôle automatique (compilation) : la fenêtre s'ouvre-t-elle ?
+        def selftest():
+            t0 = time.time()
+            while time.time() - t0 < 90 and not (STATE['last_ui'] and STATE.get('ui_config')):
+                time.sleep(0.5)
+            time.sleep(3)
+            write_file(os.environ['IZYOS_SELFTEST'], json.dumps({'native': bool(STATE.get('native')), 'ui': bool(STATE['last_ui']),
+                                                                 'config': bool(STATE.get('ui_config')), 'seconds': round(time.time() - t0, 1)}))
+            STATE['running'] = False
+        threading.Thread(target=selftest, daemon=True).start()
+    from . import native
+    if open_ui and native.available():
+        # fenêtre propre de l'application : le moteur vit tant qu'elle est ouverte
+        STATE['native'] = True
+        log("Ouverture de la fenêtre de l'application.")
+
+        def monitor(window):
+            while STATE['running']:
+                time.sleep(0.5)
+            try:
+                window.destroy()
+            except Exception:
+                pass
+        try:
+            native.run(url, f'IZYOS Diagnostic {VERSION}', monitor, log)
+        except Exception as e:
+            log(f'Fenêtre intégrée indisponible ({e}) : ouverture dans Edge.', 'yellow')
+            STATE['native'] = False
+            watch(url, open_ui)
+    else:
+        watch(url, open_ui)
+    shutdown_engine(srv)
+    return 0
+
+
+def watch(url, open_ui):
+    """Mode fenêtre de navigateur : le moteur s'arrête quand la fenêtre se ferme ou ne donne plus signe de vie."""
     if open_ui:
         open_window(url, STATE['port'])
     log("Laissez cette fenêtre ouverte : elle se ferme avec l'application. Si rien ne s'affiche, ouvrez : " + url)
@@ -1906,6 +1946,7 @@ def serve(port=8765, port_file='', owner='', open_ui=True):
             if last and not shown:
                 shown = True; log('Application affichee.', 'green')
                 if IS_WIN:
+                    from . import windows
                     windows.console_minimize()
             if not last:
                 if open_ui and not fallback_done and time.time() - t0 > 40:
@@ -1917,6 +1958,10 @@ def serve(port=8765, port_file='', owner='', open_ui=True):
                 log('Plus de contact avec la fenetre depuis 3 minutes : arret du moteur.'); break
     except KeyboardInterrupt:
         pass
+
+
+def shutdown_engine(srv):
+    STATE['running'] = False
     srv.shutdown()
     if STATE.get('cooling'):
         STATE['cooling'].stop()
@@ -1925,4 +1970,3 @@ def serve(port=8765, port_file='', owner='', open_ui=True):
     for j in list(JOBS.values()):
         if j.get('type') == 'pdf':
             pdf_stop(j)
-    return 0

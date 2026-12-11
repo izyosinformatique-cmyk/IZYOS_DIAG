@@ -108,6 +108,26 @@ function changelogIfNew() {
 
 // ------------------------------------------------------------------ plein écran
 const autoFs = () => { try { return localStorage.getItem('izyosAutoFs') !== '0'; } catch { return true; } };
+// Fenêtre propre de l'application (Windows) : le plein écran est celui de la fenêtre, piloté par le moteur.
+// L'API plein écran du navigateur est redirigée pour que les tests (écran…) fonctionnent sans changement.
+const isNative = () => !!(S.config && S.config.native && window.pywebview && window.pywebview.api);
+(() => {
+  let full = false;
+  const nativeOk = () => !!(window.pywebview && window.pywebview.api && window.pywebview.api.fullscreen);
+  const fire = () => document.dispatchEvent(new Event('fullscreenchange'));
+  const origReq = Element.prototype.requestFullscreen, origExit = document.exitFullscreen && document.exitFullscreen.bind(document);
+  const origEl = Object.getOwnPropertyDescriptor(Document.prototype, 'fullscreenElement');
+  Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => (nativeOk() ? (full ? document.documentElement : null) : origEl.get.call(document)) });
+  Element.prototype.requestFullscreen = function (...a) {
+    if (!nativeOk()) return origReq.apply(this, a);
+    return window.pywebview.api.fullscreen(true).then(v => { full = !!v; fire(); });
+  };
+  document.exitFullscreen = () => {
+    if (!nativeOk()) return origExit ? origExit() : Promise.resolve();
+    return window.pywebview.api.fullscreen(false).then(v => { full = !!v; fire(); });
+  };
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && full && nativeOk()) document.exitFullscreen(); }, true);
+})();
 function enterFullscreen() { if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); }
 function toggleFullscreen() { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else enterFullscreen(); }
 document.addEventListener('fullscreenchange', () => {
@@ -152,7 +172,7 @@ function renderHome() {
         </div>
         <button class="btn-launch" id="h-go"><span>▶</span> LANCER UN DIAGNOSTIC COMPLET</button>
         ${running ? `<button class="btn ghost light" id="h-resume">↻ Reprendre le diagnostic en cours de ce PC (${esc(fmtDate(running.updatedAt))})</button>` : ''}
-        ${S.config.isAdmin === false ? '<div class="alert warn">⚠ Le moteur ne tourne pas en administrateur : SMART, batterie, températures et benchmarks seront limités. Relancez via « LANCER-DIAGNOSTIC.bat ».</div>' : ''}
+        ${S.config.isAdmin === false ? '<div class="alert warn">⚠ Le moteur ne tourne pas en administrateur : SMART, batterie, températures et benchmarks seront limités. Relancez l\'application et ${PLATFORM === 'windows' ? 'acceptez la demande d\'autorisation de Windows' : 'saisissez le mot de passe administrateur'}.</div>' : ''}
       </div>
       <div class="hero-r card" id="h-pc">${sys ? pcCard(sys, mine) : '<div class="loading"><i class="spin"></i> Identification de ce PC…</div>'}</div>
     </section>
@@ -693,8 +713,11 @@ function renderResults(p) {
   if (S.pdfBusy === d.id) pdfButton('Génération du PDF…');
   const pr = p.querySelector('#rs-print');
   if (pr) pr.onclick = () => {
-    const w = window.open(S.printable.url, '_blank');
-    if (w) w.addEventListener('load', () => setTimeout(() => w.print(), 400));
+    if (isNative()) api.post(`/api/open?what=printable&f=${encodeURIComponent(S.printable.url.split('f=')[1] || '')}`).catch(e => toast(e.message, 'error'));
+    else {
+      const w = window.open(S.printable.url, '_blank');
+      if (w) w.addEventListener('load', () => setTimeout(() => w.print(), 400));
+    }
     toast(`${PLATFORM === 'mac' ? 'Choisissez « PDF › Enregistrer au format PDF »' : PLATFORM === 'linux' ? 'Choisissez « Imprimer dans un fichier (PDF) »' : 'Choisissez « Microsoft Print to PDF »'} et enregistrez sous ${S.printable.name} dans le dossier des rapports.`, 'info', 9000);
   };
   p.querySelector('#rs-folder').onclick = () => api.post(`/api/open?what=reports&${K(d)}`).catch(e => toast(e.message, 'error'));
@@ -737,7 +760,7 @@ async function generateReport(diag = S.diag, prev = S.prev) {
 }
 function openReport(rep, kind) {
   if (!rep) return;
-  const w = window.open(rep.url + '?t=' + Date.now(), '_blank');
+  const w = isNative() ? null : window.open(rep.url + '?t=' + Date.now(), '_blank');
   if (!w) api.post(`/api/open?what=file&kind=${kind || (/reparations-clients/.test(rep.url) ? 'repair' : /tests-diag/.test(rep.url) ? 'test' : 'refurb')}&name=${encodeURIComponent(rep.name)}`).catch(() => {});
 }
 
@@ -903,7 +926,7 @@ function renderSettings() {
 
 // ------------------------------------------------------------------ init
 async function init(reload = false) {
-  try { S.config = await api.get('/api/config'); } catch { $('#main').innerHTML = '<div class="card alert warn">Moteur IZYOS Diagnostic injoignable. Lancez l\'application avec « LANCER-DIAGNOSTIC.bat ».</div>'; return false; }
+  try { S.config = await api.get('/api/config'); } catch { $('#main').innerHTML = '<div class="card alert warn">Moteur IZYOS Diagnostic injoignable. Relancez l\'application IZYOS Diagnostic.</div>'; return false; }
   try { S.settings = mergeSettings(await api.get('/api/settings')); } catch { S.settings = defaultSettings(); }
   if (!reload) { try { const r = await api.get('/api/settings'); if (!r) await saveSettings(); } catch { /* */ } }
   await loadDiags();
@@ -984,7 +1007,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     go(b.dataset.go);
   };
   let auth = false;
-  try { auth = (await (await fetch('/api/session', { cache: 'no-store' })).json()).authenticated; } catch { $('#main').innerHTML = '<div class="card alert warn">Moteur IZYOS Diagnostic injoignable. Lancez l\'application avec « LANCER-DIAGNOSTIC.bat ».</div>'; return; }
+  try { auth = (await (await fetch('/api/session', { cache: 'no-store' })).json()).authenticated; } catch { $('#main').innerHTML = '<div class="card alert warn">Moteur IZYOS Diagnostic injoignable. Relancez l\'application IZYOS Diagnostic.</div>'; return; }
   if (auth) start(); else showLock();
 });
 async function quit() {
@@ -993,6 +1016,7 @@ async function quit() {
   cleanup();
   if (S.diag) await saveNow();
   try { await api.post('/api/shutdown'); } catch { /* */ }
+  if (isNative()) { try { await window.pywebview.api.quit(); } catch { /* */ } }
   document.body.innerHTML = '<div class="bye"><div class="wordmark">IZYOS</div><p>Vous pouvez fermer cette fenêtre.</p></div>';
   setTimeout(() => window.close(), 300);
 }

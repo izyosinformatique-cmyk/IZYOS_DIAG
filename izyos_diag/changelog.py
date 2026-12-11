@@ -14,7 +14,22 @@ La version la plus récente est TOUJOURS la première de la liste.
 import json
 import os
 
-CHANGELOG = [{'version': '2.1.0',
+CHANGELOG = [{'version': '2.2.0',
+  'date': '11/12/2026',
+  'type': 'Évolution',
+  'notes': [['windows',
+             "L'application s'ouvre dans sa propre fenêtre « IZYOS Diagnostic » : plus de fenêtre Edge ni de "
+             "fenêtre noire du moteur. Un seul programme, qui se ferme d'un coup avec la fenêtre ou le "
+             'bouton Quitter.'],
+            ['windows',
+             "Plein écran de la fenêtre (bouton Plein écran, test d'écran), webcam et micro autorisés sans "
+             "question, aucune proposition d'enregistrer le mot de passe."],
+            ['windows',
+             "Le PDF et la version imprimable s'ouvrent dans les logiciels habituels du PC. Si le composant "
+             "d'affichage de Windows (WebView2) manque, l'application revient automatiquement à la fenêtre "
+             'Edge.'],
+            "Messages mis à jour : plus de référence à l'ancien lanceur LANCER-DIAGNOSTIC."]},
+ {'version': '2.1.0',
   'date': '10/12/2026',
   'type': 'Évolution',
   'notes': ['Test de chauffe en 3 phases : repos (15 s), charge 100 % sur tous les cœurs, puis '
@@ -28,8 +43,7 @@ CHANGELOG = [{'version': '2.1.0',
             "Mémoire vive : test rapide sans redémarrer (écriture et relecture de 5 motifs sur jusqu'à 2 "
             'Go). Une erreur est bloquante ; sinon informatif, il ne remplace pas le test approfondi.',
             'Benchmark : nouveau score processeur mesuré par le moteur (1 cœur et tous les cœurs), '
-            "comparable d'un PC à l'autre ; informatif, la note ne change "
-            'pas.',
+            "comparable d'un PC à l'autre ; informatif, la note ne change pas.",
             ['windows',
              'Benchmark disque : mesure de secours par le moteur quand winsat échoue (machine virtuelle, '
              'édition de Windows sans winsat).'],

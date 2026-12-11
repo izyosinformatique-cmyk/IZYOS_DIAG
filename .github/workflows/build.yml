@@ -35,9 +35,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: cmd
         run: |
-          pip install -r requirements.txt
-          pyinstaller build\izyos_diagnostic.spec --noconfirm --clean --distpath dist\windows --workpath build\_work
-          python tests\api_smoke_test.py "dist\windows\IZYOS Diagnostic.exe"
+          pip install -r requirements.txt || exit /b 1
+          pyinstaller build\izyos_diagnostic.spec --noconfirm --clean --distpath dist\windows --workpath build\_work || exit /b 1
+          python tests\api_smoke_test.py "dist\windows\IZYOS Diagnostic.exe" || exit /b 1
+          python tests\window_selftest.py "dist\windows\IZYOS Diagnostic.exe" || exit /b 1
       - name: Compilation macOS
         if: runner.os == 'macOS'
         run: |

@@ -103,8 +103,13 @@ def main():
             except Exception:
                 pass
         code = engine.serve(a.port, a.port_file, owner, open_ui=not (a.engine or a.no_window))
-        if code and paths.PLATFORM == 'windows':
-            input('  Appuyez sur Entrée pour fermer')
+        if code and paths.PLATFORM == 'windows' and not a.no_window:
+            try:
+                import ctypes
+                ctypes.windll.user32.MessageBoxW(None, "IZYOS Diagnostic n'a pas pu démarrer. Redémarrez le PC puis relancez l'application.\n"
+                                                 "Journal : %TEMP%\\izyos-diagnostic-journal.txt", 'IZYOS Diagnostic', 0x10)
+            except Exception:
+                pass
         sys.exit(code)
 
     # macOS / Linux, session utilisateur : moteur en administrateur, fenêtre au nom de l'utilisateur

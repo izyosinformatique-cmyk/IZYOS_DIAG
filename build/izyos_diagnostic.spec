@@ -11,8 +11,12 @@ from izyos_diag.changelog import CURRENT_VERSION as VERSION  # noqa: E402
 
 PKG = ROOT / "izyos_diag"
 datas = [(str(PKG / "www"), "www"), (str(PKG / "changelog_1x.json"), "izyos_diag")]
+hidden = ["izyos_diag.engine", "izyos_diag.windows", "izyos_diag.paths", "izyos_diag.changelog", "izyos_diag.labo", "izyos_diag.native"]
 if sys.platform == "win32":
     datas.append((str(PKG / "collecteur_windows.ps1"), "."))
+    datas.append((str(PKG / "assets/icon.ico"), "."))
+    # fenêtre propre (WebView2 de Windows) : uniquement le moteur d'affichage Edge de pywebview
+    hidden += ["webview", "webview.platforms.winforms", "webview.platforms.edgechromium", "clr"]
     _v = tuple(int(x) for x in VERSION.split(".")) + (0,)
     (ROOT / "build" / "version_info.txt").write_text(
         (ROOT / "build" / "version_info.template").read_text(encoding="utf-8")
@@ -23,8 +27,8 @@ a = Analysis(
     [str(ROOT / "run.py")],
     pathex=[str(ROOT)],
     datas=datas,
-    hiddenimports=["izyos_diag.engine", "izyos_diag.windows", "izyos_diag.paths", "izyos_diag.changelog"],
-    excludes=["tkinter", "unittest", "pydoc", "test"],
+    hiddenimports=hidden,
+    excludes=["tkinter", "unittest", "pydoc", "test", "PyQt5", "PyQt6", "PySide2", "PySide6", "gi", "cefpython3"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
@@ -49,11 +53,11 @@ if sys.platform == "darwin":
         },
     )
 else:
-    # Exécutable unique. Windows : fenêtre du moteur (réduite automatiquement) + droits administrateur demandés au lancement
+    # Exécutable unique. Windows : une seule fenêtre (l'application), droits administrateur demandés au lancement
     exe = EXE(
         pyz, a.scripts, a.binaries, a.datas, [],
         name=APP if sys.platform == "win32" else "IZYOS_Diagnostic",
-        console=True, icon=ICON, upx=False,
+        console=(sys.platform != "win32"), icon=ICON, upx=False,
         uac_admin=(sys.platform == "win32"),
         version=str(ROOT / "build/version_info.txt") if sys.platform == "win32" else None,
     )
