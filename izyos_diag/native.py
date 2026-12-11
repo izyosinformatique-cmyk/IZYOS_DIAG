@@ -57,8 +57,13 @@ def _patch_edge(log):
         if not args.IsSuccess:
             return
         try:
-            from Microsoft.Web.WebView2.Core import CoreWebView2PermissionState
+            from Microsoft.Web.WebView2.Core import CoreWebView2PermissionState, CoreWebView2WebResourceContext
             core = sender.CoreWebView2
+            # pywebview examine chaque requête en Python : inutile ici, et cela ralentit la fenêtre
+            try:
+                core.RemoveWebResourceRequestedFilter('*', CoreWebView2WebResourceContext.All)
+            except Exception:
+                pass
 
             def allow(_s, a):
                 a.State = CoreWebView2PermissionState.Allow
@@ -89,8 +94,26 @@ class Api:
         return self.full
 
     def quit(self):
-        threading.Timer(0.3, lambda: self.window and self.window.destroy()).start()
+        threading.Timer(0.3, lambda: close(self.window)).start()
         return True
+
+
+def close(window, cleanup=None, log=None):
+    """Ferme la fenêtre ; si elle ne se ferme pas en 10 s, arrêt forcé (moteur nettoyé d'abord)."""
+    def watchdog():
+        time.sleep(10)
+        if log:
+            log('La fenêtre ne se ferme pas : arrêt forcé.', 'yellow')
+        try:
+            if cleanup:
+                cleanup()
+        finally:
+            os._exit(0)
+    threading.Thread(target=watchdog, daemon=True).start()
+    try:
+        window.destroy()
+    except Exception:
+        pass
 
 
 def run(url, title, monitor, log):

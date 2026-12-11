@@ -1925,10 +1925,8 @@ def serve(port=8765, port_file='', owner='', open_ui=True):
         def monitor(window):
             while STATE['running']:
                 time.sleep(0.5)
-            try:
-                window.destroy()
-            except Exception:
-                pass
+            log("Arrêt demandé : fermeture de la fenêtre.")
+            native.close(window, lambda: shutdown_engine(srv), log)
         try:
             native.run(url, f'IZYOS Diagnostic {VERSION}', monitor, log)
         except Exception as e:
@@ -1969,6 +1967,9 @@ def watch(url, open_ui):
 
 
 def shutdown_engine(srv):
+    if STATE.get('stopped'):
+        return
+    STATE['stopped'] = True
     STATE['running'] = False
     srv.shutdown()
     if STATE.get('cooling'):

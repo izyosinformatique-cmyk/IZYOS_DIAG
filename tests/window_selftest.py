@@ -5,13 +5,14 @@ exe = sys.argv[1]
 out = os.path.join(tempfile.mkdtemp(), 'selftest.json')
 env = dict(os.environ, IZYOS_SELFTEST=out, IZYOS_APPDIR=tempfile.mkdtemp(prefix='izyos_win_'))
 p = subprocess.Popen([exe], env=env)
+closed = True
 try:
     p.wait(150)
 except subprocess.TimeoutExpired:
-    p.kill(); print('ÉCHEC : l\'application ne s\'est pas fermée'); sys.exit(1)
+    p.kill(); closed = False; print('ÉCHEC : l\'application ne s\'est pas fermée')
 r = json.load(open(out)) if os.path.exists(out) else {}
 print('résultat', r, 'code', p.returncode)
 journal = os.path.join(tempfile.gettempdir(), 'izyos-diagnostic-journal.txt')
 if os.path.exists(journal):
     print(''.join(open(journal, encoding='utf-8', errors='replace').readlines()[-15:]))
-sys.exit(0 if r.get('native') and r.get('ui') and r.get('config') else 1)
+sys.exit(0 if closed and r.get('native') and r.get('ui') and r.get('config') else 1)
