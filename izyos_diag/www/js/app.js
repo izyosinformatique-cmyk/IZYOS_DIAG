@@ -554,6 +554,7 @@ async function wifiWithoutCable() {
       const w = r.wifi || {};
       const ethUp = (r.ethernet || []).some(x => x.status === 'Up');
       if (!ethUp) sawUnplug = true;
+      if (!ethUp && r.internet && w.present && !w.connected) { w.connected = true; w.ssid = w.ssid || 'connexion Internet par le Wi-Fi'; }
       if (w.connected || w.networksVisible > 0) { got = r; break; }
       const left = Math.max(0, Math.round((LIMIT - (Date.now() - t0)) / 1000));
       say(ethUp ? `➜ Débranchez le câble réseau (encore branché) — ${left} s restantes…`

@@ -1000,11 +1000,19 @@ function Get-NetworkInfo {
     $out = [ordered]@{ adapters = @(); wifi = [ordered]@{ present = $false; enabled = $false; connected = $false; ssid = ''; signal = $null; networksVisible = $null; radioOff = $false; adapter = ''; scanned = $false; locationBlocked = $false; locationFixed = $false; lanSwitch = $false }; bluetooth = [ordered]@{ present = $false; devices = @(); service = '' }; ethernet = @(); internet = $false }
     $ads = @()
     try { $ads = @(Get-NetAdapter -Physical -ErrorAction Stop) } catch {}
+    if (-not $ads.Count) {
+        # Get-NetAdapter indisponible ou vide : liste WMI (NetConnectionStatus 2 = connecte, 7 = cable/reseau absent, 0 = deconnecte)
+        foreach ($w in (Q 'Win32_NetworkAdapter' -Filter 'PhysicalAdapter=True')) {
+            $st = switch ([int]$w.NetConnectionStatus) { 2 { 'Up' } 7 { 'Disconnected' } 0 { 'Disconnected' } 4 { 'Not Present' } 5 { 'Disabled' } default { 'Unknown' } }
+            if (-not $w.NetEnabled -and $st -eq 'Disconnected') { $st = 'Disabled' }
+            $ads += [pscustomobject]@{ Name = $w.NetConnectionID; InterfaceDescription = $w.Name; Status = $st; MediaConnectionState = $(if ($st -eq 'Up') { 'Connected' } else { 'Disconnected' }); LinkSpeed = ''; MacAddress = $w.MACAddress; PhysicalMediaType = ''; NdisPhysicalMedium = $null; ifIndex = $w.InterfaceIndex }
+        }
+    }
     foreach ($a in $ads) {
         $desc = S $a.InterfaceDescription
         $isWifi = ([string]$a.PhysicalMediaType -match '802\.11') -or ($a.NdisPhysicalMedium -eq 9) -or ($desc -match 'Wi-?Fi|Wireless|WLAN|802\.11')
         $isBt = $desc -match 'Bluetooth'
-        $info = [ordered]@{ name = S $a.Name; description = $desc; status = [string]$a.Status; media = [string]$a.MediaConnectionState; speed = S $a.LinkSpeed; mac = S $a.MacAddress; type = $(if ($isWifi) { 'wifi' } elseif ($isBt) { 'bluetooth' } else { 'ethernet' }) }
+        $info = [ordered]@{ name = S $a.Name; ifIndex = $a.ifIndex; description = $desc; status = [string]$a.Status; media = [string]$a.MediaConnectionState; speed = S $a.LinkSpeed; mac = S $a.MacAddress; type = $(if ($isWifi) { 'wifi' } elseif ($isBt) { 'bluetooth' } else { 'ethernet' }) }
         $out.adapters += $info
         if ($isWifi) {
             $out.wifi.present = $true; $out.wifi.adapter = $desc
@@ -1019,6 +1027,13 @@ function Get-NetworkInfo {
             if ($iface -match '(?m)^\s*SSID\s*:\s*(.+)$') { $out.wifi.ssid = $Matches[1].Trim(); $out.wifi.connected = $true }
             if ($iface -match '(?m)^\s*Signal\s*:\s*(\d+)\s*%') { $out.wifi.signal = [int]$Matches[1] }
             if ($iface -match '(?i)(Software Off|Hardware Off|Logiciel d.sactiv|Mat.riel d.sactiv|Logiciel\s*:?\s*D.sactiv|Mat.riel\s*:?\s*D.sactiv)') { $out.wifi.radioOff = $true }
+            # Windows 11 24H2 : sans « Localisation », netsh masque le nom du reseau -> l'etat de la carte fait foi
+            $wup = @($out.adapters | Where-Object { $_.type -eq 'wifi' -and $_.status -eq 'Up' })
+            if (-not $out.wifi.connected -and $wup.Count) {
+                $out.wifi.connected = $true; $out.wifi.radioOff = $false
+                try { $p = Get-NetConnectionProfile -InterfaceIndex $wup[0].ifIndex -ErrorAction Stop | Select-Object -First 1; if ($p.Name) { $out.wifi.ssid = [string]$p.Name } } catch {}
+                if (-not $out.wifi.ssid) { $out.wifi.ssid = 'nom masqué par Windows' }
+            }
             if (-not $out.wifi.connected -and $out.wifi.enabled) {
                 # le PC est souvent en filaire : la carte Wi-Fi ne cherche pas d'elle-meme, on lance un balayage
                 $r = Get-WifiNetworks
@@ -1041,7 +1056,14 @@ function Get-NetworkInfo {
             if ($out.wifi.radioOff -or -not $out.wifi.enabled -or ($wa -and $wa.status -notin @('Up', 'Disconnected'))) { $out.wifi.lanSwitch = $true }
         }
     }
-    if ($Quick) { return $out }
+    $ethUpNow = @($out.ethernet | Where-Object { $_.status -eq 'Up' }).Count -gt 0
+    if ($Quick) {
+        if (-not $ethUpNow) {      # cable debranche : un acces Internet passe forcement par le Wi-Fi
+            try { $out.internet = ((New-Object Net.NetworkInformation.Ping).Send('1.1.1.1', 1200).Status -eq 'Success') } catch {}
+        }
+        Write-Step ("Wi-Fi (sans cable) : " + (($out.adapters | ForEach-Object { "$($_.type) '$($_.description)' = $($_.status)" }) -join ' ; ') + " | connecte=$($out.wifi.connected) ssid='$($out.wifi.ssid)' reseaux=$($out.wifi.networksVisible) internet=$($out.internet)")
+        return $out
+    }
     $bt = @(Q 'Win32_PnPEntity' -Filter "PNPClass='Bluetooth'")
     foreach ($b in $bt) { $out.bluetooth.devices += [ordered]@{ name = S $b.Name; status = S $b.Status; error = [int]$b.ConfigManagerErrorCode } }
     $radios = @($bt | Where-Object { $_.Name -notmatch 'Enumerator|RFCOMM|Microsoft Bluetooth LE|Avrcp|Hands-Free|A2DP|Audio|Device \(' })

@@ -16,6 +16,12 @@ for fn in ['Test-IsAdmin', 'Get-OsCaption', 'Get-SystemInfo', 'Get-BatteryInfo',
         print(f'{fn:<22} {time.time() - t:5.1f} s  {json.dumps(r, ensure_ascii=False)[:160]}')
     except Exception as e:
         fails.append(fn); print(f'{fn:<22} ERREUR {e}')
+try:
+    r = c.call('Get-NetworkInfo', Quick=True)
+    print('Wi-Fi rapide', json.dumps(r, ensure_ascii=False)[:300])
+    assert 'wifi' in r and 'adapters' in r
+except Exception as e:
+    fails.append('Get-NetworkInfo -Quick'); print('Wi-Fi rapide ERREUR', e)
 r = c.call('Start-BenchJob')
 print('bench', r)
 for _ in range(300):

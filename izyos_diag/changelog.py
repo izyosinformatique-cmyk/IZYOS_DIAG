@@ -14,7 +14,17 @@ La version la plus récente est TOUJOURS la première de la liste.
 import json
 import os
 
-CHANGELOG = [{'version': '2.6.1',
+CHANGELOG = [{'version': '2.6.2',
+  'date': '14/12/2026',
+  'type': 'Correctif',
+  'notes': [['windows',
+             'Wi-Fi « Tester sans câble » : une carte Wi-Fi connectée est bien reconnue, même quand Windows '
+             'masque le nom du réseau (Localisation désactivée) ; un accès Internet câble débranché valide '
+             'aussi le Wi-Fi.'],
+            ['windows',
+             "Le journal de l'application note l'état de chaque carte réseau pendant le test Wi-Fi sans "
+             'câble, pour comprendre un échec.']]},
+ {'version': '2.6.1',
   'date': '14/12/2026',
   'type': 'Correctif',
   'notes': [['windows',
