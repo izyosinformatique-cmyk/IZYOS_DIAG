@@ -48,6 +48,8 @@ jobs:
           pyinstaller build\izyos_diagnostic.spec --noconfirm --clean --distpath dist\windows --workpath build\_work || exit /b 1
           python tests\api_smoke_test.py "dist\windows\IZYOS Diagnostic.exe" || exit /b 1
           python tests\window_selftest.py "dist\windows\IZYOS Diagnostic.exe" || exit /b 1
+          net share izyostest=%CD%\dist\windows /grant:everyone,FULL || exit /b 1
+          python tests\window_selftest.py "\\localhost\izyostest\IZYOS Diagnostic.exe" --reseau || exit /b 1
       - name: Compilation macOS
         if: runner.os == 'macOS'
         run: |

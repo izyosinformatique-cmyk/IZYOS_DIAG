@@ -97,6 +97,84 @@ def makedirs(path):
     os.makedirs(path, exist_ok=True)
     fix_owner(path)
 
+PENDING_DIR = os.path.join(paths.user_state_dir(), 'en-attente')   # données gardées sur le PC quand le NAS est injoignable
+PENDING_LOCK = threading.Lock()
+
+
+def _pending_path(path):
+    if not DATA_DIR or not os.path.abspath(path).lower().startswith(os.path.abspath(DATA_DIR).lower() + os.sep):
+        return None
+    return os.path.join(PENDING_DIR, os.path.relpath(path, DATA_DIR))
+
+
+def write_data(path, data, seconds=6):
+    """Écrit dans le dossier des données (souvent sur le NAS). Réseau coupé (câble débranché pour le Wi-Fi) :
+    le fichier est gardé sur le PC puis recopié sur le NAS dès son retour, sans bloquer l'application."""
+    pend = _pending_path(path)
+    if pend is None:
+        return write_file(path, data)
+    res = {}
+
+    def go():
+        try:
+            write_file(path, data); res['ok'] = True
+        except Exception as e:
+            res['err'] = e
+    t = threading.Thread(target=go, daemon=True)
+    t.start(); t.join(seconds)
+    if res.get('ok'):
+        with PENDING_LOCK:                                          # une version plus ancienne en attente ne doit pas l'écraser
+            if os.path.exists(pend):
+                try: os.remove(pend)
+                except OSError: pass
+        return False
+    with PENDING_LOCK:
+        write_file(pend, data)
+    log(f"Réseau injoignable : {os.path.basename(path)} gardé sur le PC, envoi au retour du réseau.", 'yellow')
+    return True
+
+
+def read_data(path):
+    """Lit d'abord la version en attente sur le PC, si elle existe."""
+    pend = _pending_path(path)
+    if pend and os.path.exists(pend):
+        return open(pend, 'rb').read()
+    if os.path.exists(path):
+        return open(path, 'rb').read()
+    return None
+
+
+def pending_count():
+    n = 0
+    for _, _, fs in os.walk(PENDING_DIR):
+        n += sum(1 for x in fs if not x.endswith('.tmp'))
+    return n
+
+
+def flush_pending():
+    """Recopie sur le NAS les fichiers gardés sur le PC (toutes les 10 s, si le dossier répond)."""
+    while True:
+        time.sleep(10)
+        try:
+            if not DATA_DIR or not os.path.isdir(PENDING_DIR) or not pending_count() or not isdir_timeout(DATA_DIR, 4):
+                continue
+            with PENDING_LOCK:
+                for root, _, fs in os.walk(PENDING_DIR):
+                    for x in fs:
+                        src = os.path.join(root, x)
+                        if x.endswith('.tmp'):
+                            continue
+                        dst = os.path.join(DATA_DIR, os.path.relpath(src, PENDING_DIR))
+                        try:
+                            write_file(dst, open(src, 'rb').read()); os.remove(src)
+                            log(f'Réseau revenu : {x} enregistré sur le dossier des données.', 'green')
+                        except Exception as e:
+                            log(f'Envoi de {x} reporté : {e}', 'yellow')
+                            raise
+        except Exception:
+            pass
+
+
 def write_file(path, data):
     makedirs(os.path.dirname(path))
     tmp = path + '.tmp'
@@ -791,16 +869,21 @@ def start_report(q, html):
     rep = os.path.join(root, 'reports')
     base = safe_name(q.get('name') or q['id']) or q['id']
     old = os.path.splitext(safe_name(q.get('replace') or ''))[0]
-    for b in (old, base):                                     # un seul rapport par diagnostic, jamais de HTML
-        if not b:
-            continue
-        for ext in ('.pdf', '.html'):
-            f = os.path.join(rep, b + ext)
-            if (ext == '.html' or b != base) and os.path.exists(f):
-                try: os.remove(f)
-                except Exception: pass
+    online = isdir_timeout(DATA_DIR, 3)
+
+    def cleanup():
+        for b in (old, base):                                 # un seul rapport par diagnostic, jamais de HTML
+            if not b:
+                continue
+            for ext in ('.pdf', '.html'):
+                f = os.path.join(rep, b + ext)
+                if (ext == '.html' or b != base) and os.path.exists(f):
+                    try: os.remove(f)
+                    except Exception: pass
+    if online:
+        threading.Thread(target=cleanup, daemon=True).start()
     www_uri = Path(WWW).resolve().as_uri() + '/'
-    data_uri = Path(DATA_DIR).resolve().as_uri().rstrip('/') + '/'
+    data_uri = Path(DATA_DIR if online else PENDING_DIR).resolve().as_uri().rstrip('/') + '/'
     html = html.replace('__WWW__/', www_uri).replace('__DATA__/', data_uri)
     browser = find_browser()
     tmpdir = report_tmp_dir(browser)
@@ -863,15 +946,15 @@ def pdf_status(j):
     if size > 0 and (exited or size == j['last']):                   # PDF écrit et stable : on n'attend pas la fermeture du navigateur
         pdf_stop(j)
         try:
-            makedirs(os.path.dirname(j['final']))
-            shutil.copyfile(j['tmp_pdf'], j['final']); fix_owner(j['final'])
+            if write_data(j['final'], open(j['tmp_pdf'], 'rb').read(), 20):
+                j['pending'] = True
         except Exception as e:
             log(f'PDF non enregistré : {e}', 'yellow')
             return dict(printable, error=f"PDF créé mais impossible de l'enregistrer dans le dossier des rapports : {e}")
         for f in (j['tmp_pdf'], j['tmp_html']):
             try: os.remove(f)
             except Exception: pass
-        return {'done': True, 'ok': True, 'pdf': j['url'], 'path': j['final'], 'seconds': round(el), 'attempt': j['attempt']}
+        return {'done': True, 'ok': True, 'pdf': j['url'], 'path': j['final'], 'seconds': round(el), 'attempt': j['attempt'], 'pending': bool(j.get('pending'))}
     j['last'] = size
     if exited and size <= 0 and not j.get('exited_at'):
         j['exited_at'] = time.time()          # Edge confie parfois l'impression à un autre processus : on laisse 15 s au fichier
@@ -1324,6 +1407,9 @@ class Handler(BaseHTTPRequestHandler):
             if not self.authed():
                 return self.j({'error': 'Authentification requise', 'auth': True}, 401)
             if is_data:
+                rel = unquote(path[6:]).lstrip('/')
+                if '..' not in rel and os.path.isfile(os.path.join(PENDING_DIR, rel)):     # pas encore envoyé sur le NAS
+                    return self.file(PENDING_DIR, path[6:])
                 return self.file(DATA_DIR, path[6:])
             return self.api(path, method, q)
         except Exception as e:
@@ -1398,6 +1484,8 @@ class Handler(BaseHTTPRequestHandler):
                   '/api/thermal': 'Get-Thermal', '/api/network': 'Get-NetworkInfo', '/api/devices': 'Get-DeviceErrors',
                   '/api/activation': 'Get-Activation', '/api/memtest': 'Get-MemTest', '/api/usb': 'Get-UsbSnapshot',
                   '/api/displays': 'Get-Displays', '/api/ethernet': 'Get-EthernetAdapters'}
+        if path == '/api/network/wifi':
+            return self.j(WIN.call('Get-NetworkInfo', timeout=40, Quick=True))
         if path in simple:
             return self.j(WIN.call(simple[path]))
         if path == '/api/brightness':
@@ -1414,7 +1502,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self.j({'ok': False, 'error': str(e)})
         if path == '/api/netup':
-            return self.j({'up': isdir_timeout(DATA_DIR, 3)})
+            return self.j({'up': isdir_timeout(DATA_DIR, 3), 'pending': pending_count()})
         if path == '/api/bench/start':
             return self.j(start_job('bench', win_bench_worker))
         if path == '/api/job' and q.get('id', '') not in JOBS:
@@ -1490,7 +1578,7 @@ class Handler(BaseHTTPRequestHandler):
                       '/api/network': network, '/api/devices': devices, '/api/activation': activation, '/api/memtest': memtest,
                       '/api/usb': usb_snapshot, '/api/displays': displays, '/api/ethernet': ethernet}
         simple.update({'/api/power': read_power, '/api/security': security_info, '/api/updates': updates_info,
-                       '/api/netup': lambda: {'up': isdir_timeout(DATA_DIR, 3)},
+                       '/api/netup': lambda: {'up': isdir_timeout(DATA_DIR, 3), 'pending': pending_count()},
                        '/api/lhm': lambda: {'installed': False, 'running': False, 'startedByApp': False, 'isAdmin': IS_ROOT, 'na': True}})
         if path in simple and not common_only:
             return self.j(simple[path]())
@@ -1537,8 +1625,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.j(st)
         if path == '/api/diags':
             parts = []
-            for dd in (os.path.join(DATA_DIR, 'diagnostics'), os.path.join(DATA_DIR, 'reparations-clients', 'diagnostics'), os.path.join(DATA_DIR, 'tests-diag', 'diagnostics')):
-                for f in glob.glob(os.path.join(dd, '*.summary.json')):
+            files = {}
+            for sub in ('diagnostics', os.path.join('reparations-clients', 'diagnostics'), os.path.join('tests-diag', 'diagnostics')):
+                for base in (DATA_DIR, PENDING_DIR):                  # la version gardée sur le PC passe devant
+                    for f in glob.glob(os.path.join(base, sub, '*.summary.json')):
+                        files[os.path.join(sub, os.path.basename(f))] = f
+            if True:
+                for f in files.values():
                     try:
                         t = open(f, 'r', encoding='utf-8-sig').read().strip()
                         if t.startswith('{'):
@@ -1553,12 +1646,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/diag':
             f = os.path.join(root, 'diagnostics', iid + '.json')
             if method == 'POST':
-                write_file(f, self.body()); return self.j({'ok': True})
-            if os.path.exists(f):
-                return self.send(open(f, 'rb').read())
+                return self.j({'ok': True, 'pending': write_data(f, self.body())})
+            b = read_data(f)
+            if b is not None:
+                return self.send(b)
             return self.j({'error': 'introuvable'}, 404)
         if path == '/api/diag/summary':
-            write_file(os.path.join(root, 'diagnostics', iid + '.summary.json'), self.body()); return self.j({'ok': True})
+            return self.j({'ok': True, 'pending': write_data(os.path.join(root, 'diagnostics', iid + '.summary.json'), self.body())})
         if path == '/api/diag/delete':
             for f in (iid + '.json', iid + '.summary.json'):
                 p = os.path.join(root, 'diagnostics', f)
@@ -1574,8 +1668,8 @@ class Handler(BaseHTTPRequestHandler):
                     os.remove(os.path.join(d, n))
                 return self.j({'ok': True})
             name = time.strftime('%Y%m%d_%H%M%S_') + f'{int(time.time() * 1000) % 1000:03d}.jpg'
-            write_file(os.path.join(d, name), self.body())
-            return self.j({'ok': True, 'file': name, 'url': f'/data/{kind_prefix(q)}photos/{iid}/{name}'})
+            pend = write_data(os.path.join(d, name), self.body())
+            return self.j({'ok': True, 'pending': pend, 'file': name, 'url': f'/data/{kind_prefix(q)}photos/{iid}/{name}'})
         if path == '/api/logo':
             if method == 'POST':
                 write_file(os.path.join(DATA_DIR, 'logo.png'), self.body()); return self.j({'ok': True})
@@ -2051,6 +2145,7 @@ def serve(port=8765, port_file='', owner='', open_ui=True):
     except Exception:
         pass
     threading.Thread(target=memory_guard, daemon=True, name='surveillance-memoire').start()
+    threading.Thread(target=flush_pending, daemon=True, name='envoi-en-attente').start()
     limits = {'windows': 'tests limites', 'mac': 'températures et MDM non lus',
               'linux': 'SMART, n° de série, RAM détaillée, benchmark disque limités'}[PLATFORM]
     log(f"Droits administrateur : {'oui' if IS_ROOT else 'NON (' + limits + ')'}", '' if IS_ROOT else 'yellow')

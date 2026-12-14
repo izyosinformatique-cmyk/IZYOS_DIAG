@@ -996,6 +996,7 @@ function Restore-TempLocation($saved) {
 }
 
 function Get-NetworkInfo {
+    param([bool]$Quick = $false)      # Quick : Wi-Fi seul (test sans câble répété toutes les quelques secondes)
     $out = [ordered]@{ adapters = @(); wifi = [ordered]@{ present = $false; enabled = $false; connected = $false; ssid = ''; signal = $null; networksVisible = $null; radioOff = $false; adapter = ''; scanned = $false; locationBlocked = $false; locationFixed = $false; lanSwitch = $false }; bluetooth = [ordered]@{ present = $false; devices = @(); service = '' }; ethernet = @(); internet = $false }
     $ads = @()
     try { $ads = @(Get-NetAdapter -Physical -ErrorAction Stop) } catch {}
@@ -1040,6 +1041,7 @@ function Get-NetworkInfo {
             if ($out.wifi.radioOff -or -not $out.wifi.enabled -or ($wa -and $wa.status -notin @('Up', 'Disconnected'))) { $out.wifi.lanSwitch = $true }
         }
     }
+    if ($Quick) { return $out }
     $bt = @(Q 'Win32_PnPEntity' -Filter "PNPClass='Bluetooth'")
     foreach ($b in $bt) { $out.bluetooth.devices += [ordered]@{ name = S $b.Name; status = S $b.Status; error = [int]$b.ConfigManagerErrorCode } }
     $radios = @($bt | Where-Object { $_.Name -notmatch 'Enumerator|RFCOMM|Microsoft Bluetooth LE|Avrcp|Hands-Free|A2DP|Audio|Device \(' })

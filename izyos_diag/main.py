@@ -83,6 +83,56 @@ def shutil_which(c):
     return shutil.which(c)
 
 
+def _on_network(p):
+    """Vrai si le fichier est sur un partage réseau (\\\\NAS\\... ou lecteur réseau Z:)."""
+    p = os.path.abspath(p)
+    if p.startswith('\\\\'):
+        return True
+    try:
+        import ctypes
+        return ctypes.windll.kernel32.GetDriveTypeW(p[:3]) == 4          # DRIVE_REMOTE
+    except Exception:
+        return False
+
+
+def _relaunch_local():
+    """Windows : lancée depuis le NAS, l'application se copie sur le PC testé et repart de cette copie.
+    Le programme ne dépend alors plus du réseau (câble débranché pour tester le Wi-Fi) ; les données
+    restent enregistrées à côté de l'exécutable d'origine, sur le NAS."""
+    if not (paths.FROZEN and sys.platform == 'win32') or os.environ.get('IZYOS_LOCALCOPY') or not _on_network(sys.executable):
+        return
+    import shutil
+    try:
+        from .changelog import CURRENT_VERSION as ver
+    except Exception:
+        ver = 'x'
+    dest_dir = os.path.join(paths.user_state_dir(), 'programme')
+    dest = os.path.join(dest_dir, f'IZYOS Diagnostic {ver}.exe')
+    try:
+        os.makedirs(dest_dir, exist_ok=True)
+        if not os.path.exists(dest) or os.path.getsize(dest) != os.path.getsize(sys.executable):
+            tmp = dest + '.copie'
+            shutil.copyfile(sys.executable, tmp)
+            os.replace(tmp, dest)
+        for old in os.listdir(dest_dir):                                  # anciennes versions copiées
+            if old.lower().endswith('.exe') and os.path.join(dest_dir, old) != dest:
+                try:
+                    os.remove(os.path.join(dest_dir, old))
+                except OSError:
+                    pass
+        env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1', IZYOS_LOCALCOPY='1', IZYOS_APPDIR=paths.APP_DIR, IZYOS_ORIGIN=sys.executable)
+        env.pop('_MEIPASS2', None); env.pop('_PYI_APPLICATION_HOME_DIR', None); env.pop('_PYI_ARCHIVE_FILE', None); env.pop('_PYI_PARENT_PROCESS_LEVEL', None)
+        subprocess.Popen([dest] + sys.argv[1:], env=env, cwd=dest_dir, close_fds=True)
+    except Exception as e:                                                # copie impossible : on continue depuis le NAS
+        try:
+            with open(os.path.join(tempfile.gettempdir(), 'izyos-diagnostic-journal.txt'), 'a', encoding='utf-8') as fh:
+                fh.write(f'Copie locale impossible ({e}) : lancement depuis le réseau.\n')
+        except Exception:
+            pass
+        return
+    sys.exit(0)
+
+
 def main():
     ap = argparse.ArgumentParser(description='IZYOS Diagnostic')
     ap.add_argument('--engine', action='store_true', help='moteur seul (lancé en administrateur par le lanceur)')
@@ -92,6 +142,15 @@ def main():
     ap.add_argument('--no-window', action='store_true', help='ne pas ouvrir la fenêtre (tests)')
     ap.add_argument('--limited', action='store_true', help='sans demander les droits administrateur')
     a, _ = ap.parse_known_args()
+
+    if not a.no_window and not a.engine:
+        _relaunch_local()
+    if sys.platform == 'win32':
+        try:                                                              # dossier de travail local : jamais le NAS
+            os.makedirs(paths.user_state_dir(), exist_ok=True)
+            os.chdir(paths.user_state_dir())
+        except OSError:
+            pass
 
     if paths.PLATFORM == 'windows' and not a.no_window and sys.platform == 'win32':
         # une seule application ouverte à la fois sur le PC

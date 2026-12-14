@@ -14,7 +14,26 @@ La version la plus récente est TOUJOURS la première de la liste.
 import json
 import os
 
-CHANGELOG = [{'version': '2.6.0',
+CHANGELOG = [{'version': '2.6.1',
+  'date': '14/12/2026',
+  'type': 'Correctif',
+  'notes': [['windows',
+             "Lancée depuis le NAS, l'application se copie toute seule sur le PC testé et démarre depuis "
+             'cette copie : elle ne dépend plus du réseau pendant les tests. Les diagnostics restent '
+             'enregistrés sur le NAS.'],
+            ['windows',
+             'Wi-Fi « Tester sans câble » : recherche plus rapide (Wi-Fi seul), arrêt garanti au bout de 2 '
+             'minutes avec un résultat clair, puis message pour rebrancher le câble.'],
+            ['windows',
+             'Réseau coupé : les diagnostics, photos et rapports sont gardés sur le PC puis copiés '
+             'automatiquement sur le NAS dès que le câble est rebranché.'],
+            ['mac',
+             'Réseau coupé : les diagnostics, photos et rapports sont gardés sur le Mac puis copiés '
+             'automatiquement dans le dossier des données au retour du réseau.'],
+            ['linux',
+             'Réseau coupé : les diagnostics, photos et rapports sont gardés sur le PC puis copiés '
+             'automatiquement dans le dossier des données au retour du réseau.']]},
+ {'version': '2.6.0',
   'date': '11/12/2026',
   'type': 'Évolution',
   'notes': ["SSD / disque dur : heures d'utilisation, nombre de démarrages, volume écrit (SSD NVMe) et "

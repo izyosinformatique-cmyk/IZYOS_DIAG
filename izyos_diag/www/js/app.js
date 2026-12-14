@@ -54,12 +54,12 @@ async function saveNow() {
   const d = S.diag; if (!d) return;
   d.updatedAt = new Date().toISOString();
   try {
-    await api.post(`/api/diag?id=${d.id}&${K(d)}`, d);
+    const w = await api.post(`/api/diag?id=${d.id}&${K(d)}`, d);
     const sm = summaryOf(d);
     await api.post(`/api/diag/summary?id=${d.id}&${K(d)}`, sm);
     const i = S.diags.findIndex(x => x.id === d.id);
     if (i >= 0) S.diags[i] = sm; else S.diags.unshift(sm);
-    $('#savestate') && ($('#savestate').textContent = `Enregistré ${new Date().toLocaleTimeString('fr-FR')}`);
+    $('#savestate') && ($('#savestate').textContent = w && w.pending ? `Gardé sur le PC ${new Date().toLocaleTimeString('fr-FR')} (envoi au NAS au retour du réseau)` : `Enregistré ${new Date().toLocaleTimeString('fr-FR')}`);
   } catch (e) { toast(`Enregistrement impossible : ${e.message}`, 'error'); }
 }
 function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 600); refreshSide(); }
@@ -537,32 +537,43 @@ function wifiNeedsUnplug(r) {
 async function wifiWithoutCable() {
   const d = S.diag; if (!d || S.wifiGuided) return;
   S.wifiGuided = true; S.autoRunning = true;
+  const prev = (d.tests.network && d.tests.network.details && d.tests.network.details.raw) || null;
   const cur = d.tests.network = { ...(d.tests.network || {}), status: 'running', auto: true };
   const say = txt => { cur.summary = txt; updateAutoRow('network'); };
   if (S.step === 'auto') renderPanel();
-  const t0 = Date.now(); let got = null, last = null;
+  // une seule lecture Wi-Fi à la fois, jamais plus de 30 s : l'arrêt à 2 min est garanti
+  const quick = () => Promise.race([api.get('/api/network/wifi'), sleep(30000).then(() => null)]).catch(() => null);
+  const LIMIT = 120000, t0 = Date.now(); let got = null, last = null, sawUnplug = false;
   try {
-    say('➜ Débranchez maintenant le câble réseau : le Wi-Fi est testé automatiquement (jusqu\'à 2 min)…');
-    while ((Date.now() - t0) < 120000 && S.diag === d) {
-      await sleep(2500);
-      try { last = await api.get('/api/network'); } catch { continue; }
-      const w = last.wifi || {};
-      const ethUp = (last.ethernet || []).some(x => x.status === 'Up');
-      if (w.connected || w.networksVisible > 0) { got = last; break; }
-      say(ethUp ? '➜ Débranchez le câble réseau (encore branché)…' : `Câble débranché — recherche des réseaux Wi-Fi… (${Math.round((Date.now() - t0) / 1000)} s)`);
+    say('➜ Débranchez maintenant le câble réseau : le Wi-Fi est testé automatiquement (2 min au plus)…');
+    while ((Date.now() - t0) < LIMIT && S.diag === d) {
+      await sleep(2000);
+      const r = await quick();
+      if (!r) { say(`Recherche des réseaux Wi-Fi… (${Math.round((Date.now() - t0) / 1000)} s)`); continue; }
+      last = r;
+      const w = r.wifi || {};
+      const ethUp = (r.ethernet || []).some(x => x.status === 'Up');
+      if (!ethUp) sawUnplug = true;
+      if (w.connected || w.networksVisible > 0) { got = r; break; }
+      const left = Math.max(0, Math.round((LIMIT - (Date.now() - t0)) / 1000));
+      say(ethUp ? `➜ Débranchez le câble réseau (encore branché) — ${left} s restantes…`
+        : `Câble débranché — recherche des réseaux Wi-Fi… (${left} s restantes)${w.radioOff ? ' · radio Wi-Fi coupée (touche Wi-Fi / mode avion ?)' : !w.enabled ? ' · carte Wi-Fi désactivée' : ''}`);
     }
     const res = got || last;
     if (res) {
-      const ev = evalNetwork(res, d.formFactor);
-      d.tests.network = { status: ev.status, summary: ev.summary + (got ? ' (testé câble débranché)' : ''), defects: ev.defects || [], measures: ev.measures || {}, details: { raw: res, unplugged: true }, auto: true, ts: new Date().toISOString() };
-    } else d.tests.network = { ...cur, status: 'untested', summary: 'Test Wi-Fi sans câble interrompu' };
+      const raw = { ...(prev || {}), ...res, bluetooth: (prev && prev.bluetooth) || res.bluetooth, internet: prev ? prev.internet : res.internet };
+      const ev = evalNetwork(raw, d.formFactor);
+      let summary = ev.summary + (got ? ' (testé câble débranché)' : '');
+      const defects = ev.defects || [];
+      if (!got) {
+        summary = `Aucun réseau Wi-Fi trouvé en 2 min${sawUnplug ? ' câble débranché' : ' (le câble n\'a pas été débranché)'} · ${ev.summary}`;
+        if (sawUnplug && !defects.some(x => /Wi-Fi/.test(x.text))) defects.push({ text: 'Wi-Fi : aucun réseau détecté câble débranché (antenne ou carte ?)', critical: false });
+      }
+      d.tests.network = { status: got ? ev.status : (sawUnplug ? (ev.status === 'fail' ? 'fail' : 'warn') : 'untested'), summary, defects, measures: ev.measures || {}, details: { raw, unplugged: sawUnplug }, auto: true, ts: new Date().toISOString() };
+    } else d.tests.network = { ...cur, status: 'untested', summary: 'Test Wi-Fi sans câble : la carte Wi-Fi n\'a pas répondu en 2 min' };
     updateAutoRow('network'); refreshSide();
-    // le dossier de données peut être sur le réseau : on enregistre une fois le câble rebranché
-    if (got) {
-      toast(`Wi-Fi OK : ${got.wifi.networksVisible || 1} réseau(x). Vous pouvez rebrancher le câble réseau.`, 'success', 8000);
-      const t1 = Date.now();
-      while ((Date.now() - t1) < 90000) { await sleep(3000); try { const n = await api.get('/api/netup').catch(() => null); if (n && n.up) break; } catch { /* */ } }
-    }
+    toast(got ? `Wi-Fi OK : ${got.wifi.networksVisible || 1} réseau(x). Rebranchez le câble réseau : le diagnostic sera enregistré sur le NAS.`
+      : 'Test Wi-Fi terminé. Rebranchez le câble réseau : le diagnostic sera enregistré sur le NAS.', got ? 'success' : 'info', 10000);
   } finally {
     S.wifiGuided = false; S.autoRunning = false;
     save(); if (S.view === 'diag' && S.step === 'auto') renderPanel();
@@ -762,7 +773,7 @@ async function generateReport(diag = S.diag, prev = S.prev) {
     if (r.ok) {
       diag.report = { name: `${name}.pdf`, url: r.pdf, at: new Date().toISOString(), pdf: true };
       if (S.diag === diag) await saveNow(); else { await api.post(`/api/diag?id=${diag.id}&${K(diag)}`, diag); await api.post(`/api/diag/summary?id=${diag.id}&${K(diag)}`, summaryOf(diag)); }
-      toast(`Rapport enregistré dans le dossier des rapports : ${name}.pdf`, 'success', 6000);
+      toast(r.pending ? `Rapport ${name}.pdf gardé sur le PC : il sera copié dans le dossier des rapports au retour du réseau.` : `Rapport enregistré dans le dossier des rapports : ${name}.pdf`, r.pending ? 'info' : 'success', 8000);
     } else {
       // échec : rien n'est ouvert automatiquement ; la version imprimable reste proposée par un bouton
       S.printable = r.printable ? { url: r.printable, name: `${name}.pdf`, id: diag.id } : null;
